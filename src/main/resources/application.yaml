@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: docmind
+
+server:
+  # 8080 is already used by another web server on the owner's Mac.
+  port: 8091
+  error:
+    # Never send stack traces or exception details to the client.
+    include-stacktrace: never
+    include-exception: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        # Only expose safe endpoints. More are added in phase 14.
+        include: health, info

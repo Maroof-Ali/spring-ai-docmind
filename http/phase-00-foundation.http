@@ -1,0 +1,5 @@
+### Phase 0: is the app up?
+GET http://localhost:8091/actuator/health
+
+### Phase 0: unknown path returns a clean JSON 404 (no stack trace)
+GET http://localhost:8091/api/does-not-exist
