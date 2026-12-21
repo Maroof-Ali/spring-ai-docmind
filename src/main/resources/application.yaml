@@ -2,6 +2,29 @@ spring:
   application:
     name: docmind
 
+  ai:
+    # Which provider backs each model type. We only use chat for now,
+    # so the other Gemini models the starter can create are switched off.
+    model:
+      chat: google-genai
+      embedding:
+        text: none
+      image: none
+      audio:
+        speech: none
+        transcription: none
+      decision: none
+
+    google:
+      genai:
+        # The key comes only from the environment. "not-set" lets the app start without it;
+        # calls then fail with a clear "API key" error, and a warning is logged at startup.
+        api-key: ${GEMINI_API_KEY:not-set}
+        chat:
+          # Always set the model: the Spring AI default (gemini-2.5-*) is not available to new keys.
+          model: gemini-3.5-flash-lite
+          max-output-tokens: 1024
+
 server:
   # 8080 is already used by another web server on the owner's Mac.
   port: 8091

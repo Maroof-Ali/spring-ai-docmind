@@ -1,0 +1,8 @@
+### Phase 1: which model answers? (no API call)
+GET http://localhost:8091/api/chat/info
+
+### Phase 1: ask Gemini a question (1 request of free quota)
+GET http://localhost:8091/api/chat?message=In one sentence, what is Spring AI?
+
+### Phase 1: blank message -> 400, Gemini is not called
+GET http://localhost:8091/api/chat?message=%20
