@@ -20,6 +20,8 @@ import java.util.function.UnaryOperator;
  *
  * Hard limit: at most 2 x maxAttempts calls per request.
  *
+ * The SDK's own hidden retry is turned off in config/GeminiClientConfig, so this is the only retry.
+ *
  * Why not spring.ai.retry.*? Spring AI's retry only catches TransientAiException, but the Gemini
  * model throws its own SDK errors, so a 503 would never be retried.
  */
@@ -78,7 +80,7 @@ public class ResilientChat {
                 if (attempt >= maxAttempts || !aiFailures.isTemporary(ex)) {
                     throw ex;
                 }
-                log.warn("{} is busy (try {} of {}), waiting {} ms", model, attempt, maxAttempts, delay.toMillis());
+                log.warn("{} failed temporarily (busy or timeout), try {} of {}, waiting {} ms", model, attempt, maxAttempts, delay.toMillis());
                 sleep(delay);
                 delay = delay.multipliedBy(2);
             }
