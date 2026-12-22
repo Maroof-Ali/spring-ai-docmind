@@ -25,6 +25,15 @@ spring:
           model: gemini-3.5-flash-lite
           max-output-tokens: 1024
 
+# DocMind's own settings (see config/ModelProperties.java)
+docmind:
+  models:
+    lite: gemini-3.5-flash-lite   # default, cheap, usually available
+    flash: gemini-3.8-flash       # stronger, often busy (HTTP 503) on the free tier
+  retry:
+    max-attempts: 3               # per model; then flash falls back to lite
+    first-delay: 1s               # 1s, then 2s
+
 server:
   # 8080 is already used by another web server on the owner's Mac.
   port: 8091

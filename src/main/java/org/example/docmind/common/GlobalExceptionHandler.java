@@ -5,7 +5,6 @@ import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.retry.NonTransientAiException;
-import org.springframework.ai.retry.TransientAiException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -18,24 +17,29 @@ import org.springframework.web.method.annotation.HandlerMethodValidationExceptio
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
-import java.util.List;
 import java.util.stream.Collectors;
 
 /**
  * Turns every exception thrown by a controller into a clean JSON {@link ApiError}.
  * The full stack trace goes to the server log only, never to the client.
  * AI errors (bad key, rate limit, busy model) are turned into plain messages by the
- * {@link AiErrorTranslator} beans, so this class never imports provider packages.
+ * {@link AiFailureResolver}, so this class never imports provider packages.
  */
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
     private static final Logger log = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
-    private final List<AiErrorTranslator> translators;
+    private final AiFailureResolver aiFailures;
 
-    public GlobalExceptionHandler(List<AiErrorTranslator> translators) {
-        this.translators = translators;
+    public GlobalExceptionHandler(AiFailureResolver aiFailures) {
+        this.aiFailures = aiFailures;
+    }
+
+    // 400: our own checks on user input
+    @ExceptionHandler(BadRequestException.class)
+    public ResponseEntity<ApiError> badRequest(BadRequestException ex, HttpServletRequest req) {
+        return build(HttpStatus.BAD_REQUEST, ex.getMessage(), req);
     }
 
     // 400: a @Valid request body failed its checks, e.g. @NotBlank
@@ -48,8 +52,17 @@ public class GlobalExceptionHandler {
     }
 
     // 400: a checked method parameter, e.g. @RequestParam @NotBlank, failed its checks
-    @ExceptionHandler({HandlerMethodValidationException.class, ConstraintViolationException.class})
-    public ResponseEntity<ApiError> invalidParam(Exception ex, HttpServletRequest req) {
+    @ExceptionHandler(HandlerMethodValidationException.class)
+    public ResponseEntity<ApiError> invalidParam(HandlerMethodValidationException ex, HttpServletRequest req) {
+        String message = ex.getParameterValidationResults().stream()
+                .flatMap(r -> r.getResolvableErrors().stream()
+                        .map(e -> r.getMethodParameter().getParameterName() + ": " + e.getDefaultMessage()))
+                .collect(Collectors.joining("; "));
+        return build(HttpStatus.BAD_REQUEST, message.isBlank() ? "Invalid request parameter" : message, req);
+    }
+
+    @ExceptionHandler(ConstraintViolationException.class)
+    public ResponseEntity<ApiError> constraintViolation(ConstraintViolationException ex, HttpServletRequest req) {
         return build(HttpStatus.BAD_REQUEST, "Invalid request parameter", req);
     }
 
@@ -83,13 +96,6 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.METHOD_NOT_ALLOWED, "Method " + ex.getMethod() + " is not allowed here", req);
     }
 
-    // AI call failed with a Spring AI error type (provider-neutral)
-    @ExceptionHandler(TransientAiException.class)
-    public ResponseEntity<ApiError> transientAi(TransientAiException ex, HttpServletRequest req) {
-        log.warn("AI call failed (temporary) on {}: {}", req.getRequestURI(), ex.getMessage());
-        return build(HttpStatus.SERVICE_UNAVAILABLE, "The AI model is busy right now. Try again in a moment.", req);
-    }
-
     @ExceptionHandler(NonTransientAiException.class)
     public ResponseEntity<ApiError> nonTransientAi(NonTransientAiException ex, HttpServletRequest req) {
         log.warn("AI call failed on {}: {}", req.getRequestURI(), ex.getMessage());
@@ -99,12 +105,10 @@ public class GlobalExceptionHandler {
     // Anything else: first ask the provider translators (e.g. Gemini SDK errors), else 500.
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> unexpected(Exception ex, HttpServletRequest req) {
-        for (AiErrorTranslator translator : translators) {
-            var failure = translator.translate(ex);
-            if (failure.isPresent()) {
-                log.warn("AI call failed on {}: {} -> {}", req.getRequestURI(), rootMessage(ex), failure.get().status());
-                return build(failure.get().status(), failure.get().message(), req);
-            }
+        var failure = aiFailures.resolve(ex);
+        if (failure.isPresent()) {
+            log.warn("AI call failed on {}: {} -> {}", req.getRequestURI(), rootMessage(ex), failure.get().status());
+            return build(failure.get().status(), failure.get().message(), req);
         }
         log.error("Unexpected error on {} {}", req.getMethod(), req.getRequestURI(), ex);
         return build(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong. Check the server log.", req);

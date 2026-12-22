@@ -1,39 +1,64 @@
 package org.example.docmind.chat;
 
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.DecimalMax;
+import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
-import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
+import org.springframework.ai.chat.prompt.PromptTemplate;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.io.Resource;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.Map;
+
 /**
- * Phase 1: the simplest possible chat.
- * Uses only Spring AI interfaces (ChatClient, ChatModel), never Gemini classes,
+ * Phases 1 and 2: chat endpoints.
+ * Uses only Spring AI interfaces (ChatClient, ChatModel, ChatOptions), never Gemini classes,
  * so switching provider later is a config change.
  */
 @RestController
 @RequestMapping("/api/chat")
 public class ChatController {
 
-    private final ChatClient chatClient;
+    private final ResilientChat resilientChat;
     private final ChatModel chatModel;
+    private final PromptTemplate explainTemplate;
 
-    public ChatController(ChatClient chatClient, ChatModel chatModel) {
-        this.chatClient = chatClient;
+    public ChatController(ResilientChat resilientChat, ChatModel chatModel,
+                          @Value("classpath:prompts/explain.st") Resource explainPrompt) {
+        this.resilientChat = resilientChat;
         this.chatModel = chatModel;
+        this.explainTemplate = new PromptTemplate(explainPrompt);
     }
 
-    /** GET /api/chat?message=Hello -> {"answer": "..."} (one Gemini request) */
+    /**
+     * GET /api/chat?message=Hello&model=flash&temperature=0.0
+     * model: lite (default) or flash. temperature: 0.0 (focused) to 2.0 (creative), optional.
+     */
     @GetMapping
-    public ChatResponseDto chat(@RequestParam @NotBlank @Size(max = 2000) String message) {
-        String answer = chatClient.prompt()
-                .user(message)
-                .call()
-                .content();
-        return new ChatResponseDto(answer);
+    public ChatResponseDto chat(@RequestParam @NotBlank @Size(max = 2000) String message,
+                                @RequestParam(required = false) String model,
+                                @RequestParam(required = false) @DecimalMin("0.0") @DecimalMax("2.0") Double temperature) {
+        var result = resilientChat.send(ModelChoice.parse(model), temperature, p -> p.user(message));
+        return new ChatResponseDto(result.answer(), result.model());
+    }
+
+    /** POST /api/chat/explain {"topic": "...", "level": "beginner"}: user message from prompts/explain.st */
+    @PostMapping("/explain")
+    public ChatResponseDto explain(@Valid @RequestBody ExplainRequest request,
+                                   @RequestParam(required = false) String model) {
+        String userMessage = explainTemplate.render(Map.of(
+                "topic", request.topic(),
+                "level", request.level().name()));
+        var result = resilientChat.send(ModelChoice.parse(model), null, p -> p.user(userMessage));
+        return new ChatResponseDto(result.answer(), result.model());
     }
 
     /** GET /api/chat/info -> the default model and output limit. No API call. */

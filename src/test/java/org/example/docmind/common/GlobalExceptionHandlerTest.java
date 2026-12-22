@@ -18,7 +18,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Checks that errors come back as clean JSON, without stack traces. */
 @WebMvcTest(controllers = GlobalExceptionHandlerTest.BrokenController.class)
-@Import({GlobalExceptionHandler.class, GlobalExceptionHandlerTest.BrokenController.class})
+@Import({GlobalExceptionHandler.class, AiFailureResolver.class, GlobalExceptionHandlerTest.BrokenController.class})
 class GlobalExceptionHandlerTest {
 
     /** A tiny controller that exists only in this test. */

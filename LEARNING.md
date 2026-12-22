@@ -36,3 +36,24 @@ One section per finished phase.
   - A mocked `ChatModel` must stub `getOptions()`: `ChatClient` reads it on every call.
   - The starter also pulls the deprecated chat-memory auto-config. We do not use it; the Session API comes in phase 6.
 - Quota: about 2 Gemini requests (1 live test, 1 manual question), a few hundred tokens. The fake-key test used no quota.
+
+## Phase 2: Prompts
+- What it does: Every request now gets a default system message. `POST /api/chat/explain {topic, level}` builds the user message from a template. `GET /api/chat` takes `?model=lite|flash` and `?temperature=0.0..2.0`. Busy-model errors are retried, and flash falls back to lite.
+- Key classes: `config.ChatConfig` (`defaultSystem`), `config.ModelProperties`, `chat.ResilientChat`, `chat.ModelChoice`, `chat.ExplainRequest`, `common.AiFailureResolver`; templates `prompts/system.st`, `prompts/explain.st`
+- How it works:
+  - **System vs user message:** the system message sets the rules for the whole conversation ("You are DocMind... say I don't know"). The user message is the actual question. `defaultSystem(...)` on the builder adds the system message to every request.
+  - **PromptTemplate:** `explain.st` holds `{topic}` and `{level}` placeholders. `new PromptTemplate(resource).render(Map.of(...))` fills them in, so the prompt text lives in a file, not in Java code.
+  - **Default vs request options:** `application.yaml` sets the defaults (model, max tokens). `.options(ChatOptions.builder().model(..).temperature(..))` on one request changes only those fields; the rest is merged from the defaults (the test checks max tokens is still 1024). Provider-neutral `ChatOptions` is enough for model and temperature; `GoogleGenAiChatOptions` is only needed for Gemini-only settings.
+  - **Retry and fallback (`ResilientChat`):** 503/timeout -> up to 3 tries per model, waiting 1s then 2s. 429 and bad key -> no retry. Flash still busy -> lite, logged as "fell back to ...". At most 6 calls per request.
+- Try it: `http/phase-02-prompts.http`, for example `POST http://localhost:8091/api/chat/explain` with `{"topic": "vector embeddings", "level": "beginner"}`.
+- Temperature experiment (`gemini-3.5-flash-lite`, "Give me one name for a coffee shop. Reply with the name only.", 3 runs each):
+  - 0.0: "Bean & Leaf", "Beanstalk", "Bean & Leaf"
+  - 1.5: "Bean & Brew", "Beanstalk", "Beanstalk"
+  - Surprise: there was almost no difference. Temperature 0.0 is **not** fully repeatable on Gemini, and 1.5 did not make the answers wild. A short, very common question has a few highly likely answers, so temperature matters little. It shows more on long, open answers (stories, brainstorm lists). For facts and extraction, keep temperature low; never expect exact repeatability. Google's notes for the newest Gemini models suggest leaving temperature at its default; worth checking before tuning it.
+- Explain levels worked well: beginner used a library analogy in 5 sentences, expert used terms like HNSW, ANN and quantization.
+- Gotchas:
+  - **The flash request took about 6 minutes** and then answered normally. Our code saw no error, so no retry or fallback happened. The Google GenAI client has no short timeout by default (and may retry inside the SDK), so a busy model can make the user wait for minutes. Fix to do next: set a request timeout on the Gemini client (for example 60s) so a slow call becomes a timeout, which our retry and fallback already handle.
+  - Spring AI's `spring.ai.retry.*` does not retry Gemini errors (see phase 1), so `ResilientChat` has its own small loop.
+  - `ExplainRequest.Level` uses `@JsonCreator` so `"beginner"` and `"BEGINNER"` both work.
+  - Validation messages for query parameters now name the parameter, for example `temperature: must be less than or equal to 2.0`.
+- Quota: about 11 Gemini requests (3 explain, 1 flash, 6 temperature, 1 spare), roughly 3,000 tokens.

@@ -1,9 +1,7 @@
 package org.example.docmind.chat;
 
-import org.example.docmind.common.GlobalExceptionHandler;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.chat.model.ChatResponse;
@@ -11,9 +9,7 @@ import org.springframework.ai.chat.model.Generation;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
-import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
@@ -30,17 +26,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /** Tests the chat endpoints with a fake (mocked) ChatModel. No call to Gemini. */
 @WebMvcTest(ChatController.class)
-@Import({GlobalExceptionHandler.class, ChatControllerTest.TestChatClientConfig.class})
+@Import(ChatTestConfig.class)
 class ChatControllerTest {
-
-    /** Build a real ChatClient on top of the mocked ChatModel, like ChatConfig does. */
-    @TestConfiguration
-    static class TestChatClientConfig {
-        @Bean
-        ChatClient chatClient(ChatModel chatModel) {
-            return ChatClient.builder(chatModel).build();
-        }
-    }
 
     @MockitoBean
     ChatModel chatModel;
@@ -63,7 +50,8 @@ class ChatControllerTest {
 
         mvc.perform(get("/api/chat").param("message", "Hi"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.answer").value("Hello from the fake model"));
+                .andExpect(jsonPath("$.answer").value("Hello from the fake model"))
+                .andExpect(jsonPath("$.model").value("gemini-3.5-flash-lite"));
     }
 
     @Test

@@ -1,0 +1,23 @@
+### Phase 2: explain at the beginner level (prompt template prompts/explain.st)
+POST http://localhost:8091/api/chat/explain
+Content-Type: application/json
+
+{"topic": "vector embeddings", "level": "beginner"}
+
+### Phase 2: same topic, expert level
+POST http://localhost:8091/api/chat/explain
+Content-Type: application/json
+
+{"topic": "vector embeddings", "level": "expert"}
+
+### Phase 2: use the stronger model (often busy; falls back to lite after 3 tries)
+GET http://localhost:8091/api/chat?message=In one sentence, what is a system message?&model=flash
+
+### Phase 2: temperature 0.0 (focused). Run it 3 times and compare.
+GET http://localhost:8091/api/chat?message=Give me one name for a coffee shop. Reply with the name only.&temperature=0.0
+
+### Phase 2: temperature 1.5 (creative). Run it 3 times and compare.
+GET http://localhost:8091/api/chat?message=Give me one name for a coffee shop. Reply with the name only.&temperature=1.5
+
+### Phase 2: unknown model -> 400
+GET http://localhost:8091/api/chat?message=Hi&model=gpt
