@@ -2,6 +2,7 @@ package org.example.docmind.rag;
 
 import org.example.docmind.chat.ModelChoice;
 import org.example.docmind.chat.ResilientChat;
+import org.example.docmind.chat.RetryAdvisor;
 import org.example.docmind.chat.ThrottleAdvisor;
 import org.example.docmind.observe.UsageAdvisor;
 import org.springframework.beans.factory.ObjectProvider;
@@ -66,7 +67,7 @@ public class RagService {
     private final double threshold;
 
     public RagService(ResilientChat chat, VectorStore vectorStore, DocsFolder docs, ConversationMemory memory,
-                      ChatClient.Builder chatClientBuilder, ThrottleAdvisor throttleAdvisor,
+                      ChatClient.Builder chatClientBuilder, RetryAdvisor retryAdvisor, ThrottleAdvisor throttleAdvisor,
                       ObjectProvider<UsageAdvisor> usage,
                       @Value("classpath:prompts/rag-qa.st") Resource qaPrompt,
                       @Value("classpath:prompts/rag-context.st") Resource contextPrompt,
@@ -79,7 +80,7 @@ public class RagService {
         // The query transformers (rewrite, compress) make their own small model calls with this client.
         // Temperature 0: we want the same rewrite for the same question.
         this.helperClient = chatClientBuilder.defaultOptions(ChatOptions.builder().temperature(0.0))
-                .defaultAdvisors(throttleAdvisor);
+                .defaultAdvisors(retryAdvisor, throttleAdvisor);
         usage.ifAvailable(this.helperClient::defaultAdvisors);
         this.qaTemplate = new PromptTemplate(qaPrompt);
         this.contextTemplate = new PromptTemplate(contextPrompt);
@@ -87,8 +88,16 @@ public class RagService {
         this.threshold = threshold;
     }
 
+    /** The answer plus the chunks that were put into the prompt (phase 15 needs them to judge the answer). */
+    public record Detailed(RagAnswer answer, List<Document> context) {
+    }
+
     /** v1: QuestionAnswerAdvisor. */
     public RagAnswer ask(String question, String source, String sessionId, ModelChoice model) {
+        return askDetailed(question, source, sessionId, model).answer();
+    }
+
+    public Detailed askDetailed(String question, String source, String sessionId, ModelChoice model) {
         String file = checkSource(source);
         Filter.Expression filter = file == null ? null : new FilterExpressionBuilder().eq(IngestService.SOURCE, file).build();
 
@@ -101,7 +110,7 @@ public class RagService {
             }
             if (vectorStore.similaritySearch(builder.build()).isEmpty()) {
                 log.info("RAG v1: no chunk above {} for the question, no model call", threshold);
-                return new RagAnswer(NOT_FOUND, List.of(), null, question);
+                return new Detailed(new RagAnswer(NOT_FOUND, List.of(), null, question), List.of());
             }
         }
 
@@ -160,7 +169,7 @@ public class RagService {
 
         var answer = chat.call(model, 0.0, p -> withMemory(p.user(question), sessionId).advisors(advisor),
                 ChatClient.CallResponseSpec::chatClientResponse);
-        return toAnswer(answer, RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT, searched.get(), sessionId);
+        return toAnswer(answer, RetrievalAugmentationAdvisor.DOCUMENT_CONTEXT, searched.get(), sessionId).answer();
     }
 
     private ChatClient.ChatClientRequestSpec withMemory(ChatClient.ChatClientRequestSpec spec, String sessionId) {
@@ -168,7 +177,7 @@ public class RagService {
     }
 
     @SuppressWarnings("unchecked")
-    private RagAnswer toAnswer(ResilientChat.Answer<ChatClientResponse> answer, String contextKey,
+    private Detailed toAnswer(ResilientChat.Answer<ChatClientResponse> answer, String contextKey,
                                String searchQuery, String sessionId) {
         var response = answer.value();
         var documents = (List<Document>) response.context().getOrDefault(contextKey, List.of());
@@ -180,7 +189,7 @@ public class RagService {
             text = NOT_FOUND;
         }
         log.info("RAG: {} chunks for '{}', model {}", documents.size(), searchQuery, answer.model());
-        return new RagAnswer(text, sources(documents), answer.model(), searchQuery);
+        return new Detailed(new RagAnswer(text, sources(documents), answer.model(), searchQuery), documents);
     }
 
     /** One entry per file and page, best score first. */

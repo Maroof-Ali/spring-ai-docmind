@@ -347,3 +347,31 @@ One section per finished phase.
   - Claude and Gemini use different tokenizers: the "same tokens on Claude" figure is an estimate.
   - Everything is in memory and starts at 0 after a restart. Google's own counters do not.
 - Quota: about 12 Gemini requests.
+
+## Phase 15: Evaluation
+- What it does: a test suite (`@Tag("eval")`, run with `./mvnw test -Dgroups=eval`) sends the 10 questions in `src/test/resources/eval/questions.json` through the RAG logic of `/api/ask`, lets Gemini judge every answer, prints a table and writes `target/eval-report.md`.
+- Key classes: `eval.RagEvaluation`, `eval.EvalQuestion`, test `eval.RagEvalTest` (live), `eval.RagEvaluationTest` (unit, mocks); Spring AI `RelevancyEvaluator`, `FactCheckingEvaluator`, `EvaluationRequest`; `RagService.askDetailed` (now also returns the chunks that were used)
+- How it works:
+  - **Model-as-judge:** after DocMind answers, a second model call asks "does this response fit the question and the context? YES/NO" (`RelevancyEvaluator`), and a third asks "is this claim supported by the document? YES/NO" (`FactCheckingEvaluator`). Both get the *retrieved chunks* as the context, not the expected answer.
+  - A fourth check needs no model: was the expected `source` file among the retrieved sources?
+  - 3 points per question. The judge is `gemini-3.5-flash-lite` at temperature 0, with the same retry and throttle (14 per minute) as everything else.
+  - **Evaluate the evaluator:** `theJudgeCatchesAWrongAnswer` gives the judge a correct answer ("25 days", expects YES) and a wrong one ("40 days", expects NO). Without this, a judge that always says yes would look perfect.
+- Try it: `./mvnw test -Dgroups=eval` (about 2 minutes, 32 Gemini calls). Real run:
+
+  | Result | Value |
+  | --- | --- |
+  | Total | **30 / 30 (100 %)**: source hit 10/10, relevant 10/10, factual 10/10 |
+  | Cost | 30 model calls, 5,932 tokens, 128 s |
+  | Judge test | correct claim -> YES, "40 days" -> NO |
+
+- What 100 % means here (learn): two tiny made-up documents with clear, single answers are easy. The score becomes useful when you **change something** (chunk size, threshold, prompt, model) and run it again: a drop shows you what broke. Use it before and after a change, not as a grade.
+- Limits of model-as-judge:
+  - The judge is the **same model family** as the answerer: it shares the same blind spots and tends to like its own style. A different, stronger model (or a human check of a sample) is a better judge.
+  - Yes/no gives no partial credit, and judges are not deterministic; small differences between runs are noise.
+  - FactChecking checks the answer *against the retrieved chunks*. If retrieval brought the wrong chunk and the answer repeats it faithfully, it still passes. The source-hit check and the expected answers in `questions.json` cover that.
+- Gotchas:
+  - **Spring AI's judges accept only the exact word "yes".** The code does `"yes".equalsIgnoreCase(answer.strip())`, so "Yes." or "Yes, it is relevant." silently count as NO (unit test `aJudgeAnswerWithExtraWordsCountsAsNo`). Our judge prompts end with "Answer with exactly one word, YES or NO, without punctuation."
+  - The first run stopped at question 3: a Gemini 503 in a **judge** call. The judges (and the RAG v2 rewrite client from phase 9) had their own `ChatClient` without our `RetryAdvisor`. Both now have retry. Every `ChatClient` you build needs the same safety advisors.
+  - The test profile sets the throttle to 1000 per minute for fast unit tests; the eval test sets it back to 14 (`@TestPropertySource`).
+- **Still to confirm (owner):** the 10 questions and expected answers in `questions.json` (from phase 9).
+- Quota: about 45 Gemini requests (2 full runs + judge checks), roughly 9,000 tokens.

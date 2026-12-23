@@ -1,0 +1,13 @@
+### Phase 15 has no endpoint: the evaluation is a test suite that calls Gemini about 32 times.
+###   ./mvnw test -Dgroups=eval
+### It ingests docs-sample/, asks the 10 questions in src/test/resources/eval/questions.json through
+### the /api/ask logic, lets Gemini judge each answer, and writes target/eval-report.md.
+###
+### The same question by hand, to compare with the report:
+POST http://localhost:8091/api/ask
+Content-Type: application/json
+
+{"question": "How much extra is oat milk, and how does the loyalty card work?"}
+
+### Watch the quota use of an eval run here
+GET http://localhost:8091/api/usage
