@@ -56,6 +56,11 @@
             <groupId>org.springframework.ai</groupId>
             <artifactId>spring-ai-starter-model-google-genai</artifactId>
         </dependency>
+        <!-- Phase 16: DecisionModel for Gemini (yes/no and score answers with probabilities) -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-google-genai-decision</artifactId>
+        </dependency>
 
         <!-- Phase 6: conversation memory (Session API) stored in an H2 file database -->
         <dependency>

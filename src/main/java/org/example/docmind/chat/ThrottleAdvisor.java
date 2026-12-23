@@ -80,6 +80,16 @@ public class ThrottleAdvisor implements CallAdvisor, StreamAdvisor {
                 .subscribeOn(Schedulers.boundedElastic());   // acquire() may block: never on a reactive thread
     }
 
+    /** Throttle a model call that does not go through ChatClient (phase 16: DecisionModel). */
+    public <T> T around(java.util.function.Supplier<T> call) {
+        acquire();
+        try {
+            return call.get();
+        } finally {
+            concurrent.release();
+        }
+    }
+
     private void acquire() {
         Instant deadline = Instant.now().plus(maxWait);
         try {

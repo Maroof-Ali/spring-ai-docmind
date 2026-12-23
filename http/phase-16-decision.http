@@ -1,0 +1,24 @@
+### Phase 16: check an answer against the documents with Gemini's DecisionModel (1 call)
+### Correct answer -> grounded true, P(yes) about 0.96, confidence 5
+POST http://localhost:8091/api/decision/grounded
+Content-Type: application/json
+
+{"question": "How many holiday days do full-time staff get?", "answer": "Full-time staff get 25 days of paid holiday per year."}
+
+### Wrong number -> grounded false, P(yes) about 0.08, confidence 1
+POST http://localhost:8091/api/decision/grounded
+Content-Type: application/json
+
+{"question": "How many holiday days do full-time staff get?", "answer": "Full-time staff get 40 days of paid holiday per year."}
+
+### Half true (a made-up extra fact) -> grounded false, confidence about 2.5
+POST http://localhost:8091/api/decision/grounded
+Content-Type: application/json
+
+{"question": "How many holiday days do full-time staff get?", "answer": "Full-time staff get 25 days, and they can carry over 10 unused days to next year."}
+
+### No answer given: DocMind answers with RAG first, then checks its own answer (2 calls)
+POST http://localhost:8091/api/decision/grounded
+Content-Type: application/json
+
+{"question": "Where is the first aid kit?"}

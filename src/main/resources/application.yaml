@@ -76,13 +76,19 @@ spring:
       audio:
         speech: none
         transcription: none
-      decision: none
+      # Phase 16: Gemini's decision model (yes/no, choice and score questions)
+      decision: google-genai
 
     google:
       genai:
         # The key comes only from the environment. "not-set" lets the app start without it;
         # calls then fail with a clear "API key" error, and a warning is logged at startup.
         api-key: ${GEMINI_API_KEY:not-set}
+        # Phase 16: the decision model is a separate API (createDecision) with its own settings.
+        decision:
+          api-key: ${GEMINI_API_KEY:not-set}
+          model: gemini-decision-1
+          timeout: 60s
         chat:
           # Always set the model: the Spring AI default (gemini-2.5-*) is not available to new keys.
           model: gemini-3.5-flash-lite

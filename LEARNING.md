@@ -375,3 +375,30 @@ One section per finished phase.
   - The test profile sets the throttle to 1000 per minute for fast unit tests; the eval test sets it back to 14 (`@TestPropertySource`).
 - **Still to confirm (owner):** the 10 questions and expected answers in `questions.json` (from phase 9).
 - Quota: about 45 Gemini requests (2 full runs + judge checks), roughly 9,000 tokens.
+
+## Phase 16: Decision models (grounding and confidence)
+- What it does: `POST /api/decision/grounded` checks if an answer is supported by your documents. It returns a yes/no with a probability and a 1-5 confidence score. With no `answer` in the request, DocMind answers the question with RAG first and checks its own answer.
+- Key classes: `decision.GroundingService`, `GroundingCheck`, `DecisionController`; Spring AI `DecisionModel`, `DecisionPrompt`, `DecisionInput.fields(...)`, `YesNoQuestion`, `ScoreQuestion`, `YesNoAnswer`, `ScoreAnswer`, `RefusalAnswer`; starter `spring-ai-starter-model-google-genai-decision`
+- Does it work with only a Gemini key? **Yes.** CLAUDE.md said to check this first. Gemini has a separate **Decisions API** (method `createDecision`, models `gemini-decision-1` and `gemini-decision-2`), and our free key can see both in `GET /v1beta/models`. So the real `DecisionModel` is used, not the structured-output fallback.
+- How it works:
+  - A **decision model does not write text.** You send an input and *named questions*; it returns *typed answers with probabilities*. Our input is `fields` (question, answer, context chunks). Our two questions are `grounded` (yes/no, with a sentence for what "yes" and "no" mean) and `confidence` (a score with 5 described levels). Both are answered in **one** call.
+  - `YesNoAnswer.getProbability()` is P(yes); `isYes()` uses 0.5 as the threshold. `ScoreAnswer.getValue()` is the *expected* level (2.52 = between 2 and 3); `getNearestLevel()` is the level the model favors most. Levels count from 0, so the code adds 1.
+  - If the model refuses (a safety block), you get a `RefusalAnswer` instead of an exception; we return `refused: true`.
+  - The `DecisionModel` interface is provider-neutral (`org.springframework.ai.decision`). Only the starter and the YAML are Gemini-specific.
+  - It does not go through `ChatClient`, so advisors do not apply. The service calls `ThrottleAdvisor.around(...)` itself and counts the call in `/api/usage`.
+- Try it: `http/phase-16-decision.http`. Real results:
+
+  | Answer to "How many holiday days?" | grounded | P(yes) | confidence |
+  | --- | --- | --- | --- |
+  | "25 days of paid holiday per year" (correct) | true | 0.96 | 5 (4.90) |
+  | "40 days" (wrong number) | false | 0.08 | 1 (1.10) |
+  | "25 days, and they can carry over 10 days" (made-up extra) | false | 0.10 | 3 (2.52) |
+  | RAG's own answer to "Where is the first aid kit?" | true | 0.97 | 5 (4.88) |
+
+- Phase 15 judge vs decision model (learn): the phase 15 judges *generate text* and Spring AI compares it with "yes". That is fragile ("Yes." counts as no) and gives no degree of certainty. The decision model returns numbers, so you can choose your own threshold, for example "show a warning below P(yes) 0.8". The half-true answer shows why the score helps: the yes/no is clear (false), and the score says "partly right".
+- Gotchas:
+  - The Gemini decision model is a **separate starter and property group**: `spring.ai.model.decision: google-genai` (we had it on `none` since phase 1), and `spring.ai.google.genai.decision.{api-key, model, timeout}`. It needs its own `api-key` line.
+  - `DecisionModel` has no `getOptions()`, so the model name for usage counting comes from the YAML.
+  - The API reports input tokens (525 for one check) but 0 output tokens: it returns probabilities, not text. Google's pricing page has no paid price for it yet, so `X-Cost-USD` is 0 for these calls.
+  - Its free-tier limits are separate from the chat models'. Check them in AI Studio.
+- Quota: about 10 decision calls and 2 chat calls.
