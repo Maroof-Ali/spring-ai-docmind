@@ -129,8 +129,9 @@ public class GlobalExceptionHandler {
     // 422: the model refused (guardrail) or a safety filter stopped the answer
     @ExceptionHandler(GuardrailRefusalException.class)
     public ResponseEntity<ApiError> refused(GuardrailRefusalException ex, HttpServletRequest req) {
-        log.warn("Model refused on {}: {}", req.getRequestURI(), ex.getRefusal());
-        return build(HttpStatus.UNPROCESSABLE_CONTENT, "The model refused to answer this request.", req);
+        // A guardrail (phase 13: blocked words) stopped the turn before the model was called.
+        log.warn("Guardrail refused on {}: {}", req.getRequestURI(), ex.getRefusal());
+        return build(HttpStatus.UNPROCESSABLE_CONTENT, "This request was blocked by a safety rule. Please rephrase it.", req);
     }
 
     @ExceptionHandler(ContentFilteredException.class)

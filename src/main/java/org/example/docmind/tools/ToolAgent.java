@@ -5,6 +5,7 @@ import org.example.docmind.chat.RetryAdvisor;
 import org.example.docmind.chat.ThrottleAdvisor;
 import org.example.docmind.common.BadRequestException;
 import org.example.docmind.config.ModelProperties;
+import org.example.docmind.guard.GuardAdvisors;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.AdvisorParams;
@@ -71,18 +72,20 @@ public class ToolAgent {
     private final ToolCallingManager toolCallingManager;
     private final RetryAdvisor retryAdvisor;
     private final ThrottleAdvisor throttleAdvisor;
+    private final GuardAdvisors guards;
     private final ModelProperties properties;
     private final List<ToolCallback> tools;
     private final Map<String, Pending> pending = new ConcurrentHashMap<>();
 
     public ToolAgent(ChatModel chatModel, ToolCallingManager toolCallingManager, RetryAdvisor retryAdvisor,
-                     ThrottleAdvisor throttleAdvisor,
+                     ThrottleAdvisor throttleAdvisor, GuardAdvisors guards,
                      ModelProperties properties, DateTimeTools dateTimeTools, FileTools fileTools, NoteTools noteTools) {
         // A plain ChatClient (no default system message): the loop sends the full message list itself.
         this.chatClient = ChatClient.builder(chatModel).build();
         this.toolCallingManager = toolCallingManager;
         this.retryAdvisor = retryAdvisor;
         this.throttleAdvisor = throttleAdvisor;
+        this.guards = guards;
         this.properties = properties;
         // @Tool methods -> ToolCallbacks (name, description, JSON schema of the arguments), each wrapped for logging
         this.tools = Arrays.stream(ToolCallbacks.from(dateTimeTools, fileTools, noteTools))
@@ -158,6 +161,7 @@ public class ToolAgent {
                 .toolCallbacks(tools)
                 .options(ChatOptions.builder().model(model))
                 .advisors(AdvisorParams.toolCallingAdvisorAutoRegister(false))   // do not run tools automatically
+                .advisors(guards.list())
                 .advisors(retryAdvisor, throttleAdvisor)
                 .call()
                 .chatResponse();

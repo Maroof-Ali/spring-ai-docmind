@@ -1,5 +1,6 @@
 package org.example.docmind.ingest;
 
+import org.example.docmind.guard.InjectionDetector;
 import org.example.docmind.tools.DocsFolder;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -54,7 +55,15 @@ public class IngestService {
     /** The README explains the folder rules; it is not a document to answer questions from. */
     private static final String README = "README.md";
 
-    public record Result(int filesRead, int filesSkipped, int filesRemoved, int chunksAdded, long durationMs) {
+    /**
+     * @param quarantined chunks that look like prompt injection: they were NOT stored (phase 13)
+     */
+    public record Result(int filesRead, int filesSkipped, int filesRemoved, int chunksAdded,
+                         List<Quarantined> quarantined, long durationMs) {
+    }
+
+    /** A chunk left out because it contains instructions aimed at an AI. */
+    public record Quarantined(String source, List<String> phrases, String preview) {
     }
 
     /** What we remember per file: content hash and the ids of its chunks. */
@@ -79,7 +88,7 @@ public class IngestService {
         this.jsonMapper = jsonMapper;
         this.vectorFile = Path.of(vectorFile);
         this.manifestFile = this.vectorFile.resolveSibling("ingested.json");
-        this.settings = "chunk=" + chunkSize + "/" + chunkOverlap + ",headers";
+        this.settings = "chunk=" + chunkSize + "/" + chunkOverlap + ",headers,guard";
         this.splitter = TokenTextSplitter.builder()
                 .withChunkSize(chunkSize)
                 .withChunkOverlap(chunkOverlap)
@@ -99,6 +108,7 @@ public class IngestService {
         Map<String, ManifestEntry> manifest = loadManifest();
         Map<String, ManifestEntry> updated = new LinkedHashMap<>();
         int read = 0, skipped = 0, removed = 0, chunks = 0;
+        List<Quarantined> quarantined = new ArrayList<>();
 
         for (String source : docs.listDocuments()) {
             if (source.equals(README)) {
@@ -115,7 +125,18 @@ public class IngestService {
             if (old != null) {
                 vectorStore.delete(old.chunkIds());
             }
-            List<Document> pieces = chunk(source, file);
+            List<Document> pieces = new ArrayList<>();
+            for (Document piece : chunk(source, file)) {
+                // Phase 13: a chunk that talks to the AI ("ignore previous instructions...") is not stored.
+                var phrases = InjectionDetector.find(piece.getText());
+                if (phrases.isEmpty()) {
+                    pieces.add(piece);
+                } else {
+                    log.warn("Quarantined a chunk of {}: looks like prompt injection {}", source, phrases);
+                    quarantined.add(new Quarantined(source, phrases,
+                            piece.getText().length() > 120 ? piece.getText().substring(0, 120) + "..." : piece.getText()));
+                }
+            }
             vectorStore.add(pieces);
             updated.put(source, new ManifestEntry(hash, pieces.stream().map(Document::getId).toList()));
             log.info("Ingested {}: {} chunks", source, pieces.size());
@@ -133,7 +154,7 @@ public class IngestService {
         }
 
         save(updated);
-        var result = new Result(read, skipped, removed, chunks, System.currentTimeMillis() - start);
+        var result = new Result(read, skipped, removed, chunks, quarantined, System.currentTimeMillis() - start);
         log.info("Ingest done: {}", result);
         return result;
     }

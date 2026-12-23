@@ -1,6 +1,8 @@
 package org.example.docmind.chat;
 
 import org.example.docmind.config.ModelProperties;
+import org.example.docmind.guard.GuardAdvisors;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.stereotype.Service;
@@ -33,14 +35,23 @@ public class ResilientChat {
     private final ChatClient chatClient;
     private final RetryAdvisor retryAdvisor;
     private final ThrottleAdvisor throttleAdvisor;
+    private final GuardAdvisors guards;
     private final ModelProperties properties;
 
+    @Autowired
     public ResilientChat(ChatClient chatClient, RetryAdvisor retryAdvisor, ThrottleAdvisor throttleAdvisor,
-                         ModelProperties properties) {
+                         GuardAdvisors guards, ModelProperties properties) {
         this.chatClient = chatClient;
         this.retryAdvisor = retryAdvisor;
         this.throttleAdvisor = throttleAdvisor;
+        this.guards = guards;
         this.properties = properties;
+    }
+
+    /** Without guardrails: for unit tests of other features. */
+    public ResilientChat(ChatClient chatClient, RetryAdvisor retryAdvisor, ThrottleAdvisor throttleAdvisor,
+                         ModelProperties properties) {
+        this(chatClient, retryAdvisor, throttleAdvisor, GuardAdvisors.none(), properties);
     }
 
     /**
@@ -93,6 +104,7 @@ public class ResilientChat {
         var options = ChatOptions.builder().model(choice.modelName(properties.models())).temperature(temperature);
         return prompt.apply(chatClient.prompt())
                 .options(options)
+                .advisors(guards.list())                    // phase 13: guardrails first and last
                 .advisors(retryAdvisor, throttleAdvisor)
                 .advisors(a -> a.param(RetryAdvisor.USED_MODEL, usedModel));
     }

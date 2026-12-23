@@ -98,6 +98,13 @@ docmind:
   mcp-client:
     allowed-tools: checkStock, nextDeliveries
     max-result-chars: 4000
+  # Phase 13: guardrails
+  guard:
+    # SafeGuardAdvisor: a request containing one of these is refused before the model is called.
+    # It checks the whole prompt (also our system messages), so never use a word our prompts contain.
+    blocked-words: credit card number, social security number, make a bomb, malware, ransomware
+    max-input-chars: 20000              # one user message (the extract endpoint allows 20,000)
+    session-requests-per-minute: 10     # per X-Session-Id
   # Client-side throttle for every model call (phase 10). Check your real limits at aistudio.google.com/rate-limit.
   throttle:
     max-concurrent: 2
