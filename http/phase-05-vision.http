@@ -1,0 +1,29 @@
+### Phase 5: ask about an image (1 request, about 1,200 input tokens for this 640x360 PNG)
+POST http://localhost:8091/api/vision/describe
+Content-Type: multipart/form-data; boundary=docmind
+
+--docmind
+Content-Disposition: form-data; name="question"
+
+When is the shop open on Saturday?
+--docmind
+Content-Disposition: form-data; name="file"; filename="acme-sign.png"
+Content-Type: image/png
+
+< ../docs-sample/images/acme-sign.png
+--docmind--
+
+### Phase 5: send a PDF directly to Gemini (1 request)
+POST http://localhost:8091/api/vision/pdf
+Content-Type: multipart/form-data; boundary=docmind
+
+--docmind
+Content-Disposition: form-data; name="question"
+
+How much is a flat white?
+--docmind
+Content-Disposition: form-data; name="file"; filename="acme-opening-hours.pdf"
+Content-Type: application/pdf
+
+< ../docs-sample/acme-opening-hours.pdf
+--docmind--

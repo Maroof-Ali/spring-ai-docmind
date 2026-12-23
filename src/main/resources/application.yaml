@@ -8,6 +8,12 @@ spring:
     async:
       request-timeout: 90s
 
+  # Uploads (phase 5): images and PDFs up to 5 MB.
+  servlet:
+    multipart:
+      max-file-size: 5MB
+      max-request-size: 6MB
+
   ai:
     # Which provider backs each model type. We only use chat for now,
     # so the other Gemini models the starter can create are switched off.

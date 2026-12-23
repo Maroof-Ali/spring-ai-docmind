@@ -13,3 +13,5 @@ The documents DocMind reads and answers questions about (PDF, Markdown, text).
 ## Files
 
 - `acme-coffee-handbook.md`: a made-up staff handbook for a fictional coffee shop, used to test RAG.
+- `acme-opening-hours.pdf`: a made-up one-page PDF (hours and prices), used in phases 5, 8 and 9.
+- `images/acme-sign.png`: a made-up shop sign drawn by code, used in phase 5.

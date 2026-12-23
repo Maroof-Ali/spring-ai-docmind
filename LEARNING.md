@@ -100,3 +100,23 @@ One section per finished phase.
   - Parse failures are a Jackson 3 `tools.jackson.core.JacksonException` somewhere in the cause chain (Boot 4 uses Jackson 3; the annotations like `@JsonPropertyDescription` still live in `com.fasterxml.jackson.annotation`).
   - In a unit test, the mocked `ChatModel` must return options that implement `StructuredOutputChatOptions`, or the provider JSON mode has nowhere to put the schema.
 - Quota: 3 Gemini requests (1 live test, 2 manual), about 1,800 tokens.
+
+## Phase 5: Multimodal (images and PDFs)
+- What it does: `POST /api/vision/describe` (image + question) and `POST /api/vision/pdf` (PDF + question) send the file to Gemini inside the user message. Uploads are limited to 5 MB.
+- Key classes: `vision.VisionController`, `vision.VisionService`, `vision.FileType`, `vision.VisionAnswer`
+- How it works:
+  - A message can hold **media** next to text: `p.user(u -> u.text(question).media(mimeType, resource))`. Spring AI sends the bytes to Gemini with their MIME type (`image/png`, `application/pdf`).
+  - Gemini reads a PDF directly: text, layout and pictures. No PDF library or text extraction on our side (phase 8 does it the other way: extract text, then embed it).
+  - `FileType.detect` checks the **first bytes** of the file (PNG `\x89PNG`, JPEG `FF D8 FF`, WEBP `RIFF....WEBP`, PDF `%PDF-`). The file name and Content-Type from the client are ignored, because both are easy to fake.
+  - The response includes `promptTokens` and `completionTokens`, so you can see what the file costs.
+- Try it: `http/phase-05-vision.http`.
+- Image size and token cost (real numbers, `gemini-3.5-flash-lite`):
+  - 640x360 PNG (17 KB) + short question: **1,179 input tokens** for a 4-token answer ("8:00").
+  - One-page text PDF (845 bytes): **598 input tokens** ("3.40 EUR").
+  - Tokens depend on the image's pixel size and the PDF's page count, not on the file size in KB. A photo from a phone is scaled and split into tiles, so it can cost a few thousand tokens. Send small images when you can.
+- Gotchas:
+  - Too big: `spring.servlet.multipart.max-file-size: 5MB` makes Spring throw `MaxUploadSizeExceededException` before our code runs; the handler turns it into a clean 413. Checked with a 6 MB file.
+  - Missing file part -> `MissingServletRequestPartException` -> 400 "Missing file: file".
+  - The sample image and PDF were made by code (Java `BufferedImage`, a tiny hand-written PDF), so they are 100% made-up and safe for the free tier.
+  - A PDF sent here is not stored or searchable. Phase 9 will compare this "whole PDF in the prompt" answer with RAG.
+- Quota: 2 Gemini requests (live tests), about 1,800 tokens.
