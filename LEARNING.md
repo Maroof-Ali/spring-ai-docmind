@@ -58,3 +58,25 @@ One section per finished phase.
   - `ExplainRequest.Level` uses `@JsonCreator` so `"beginner"` and `"BEGINNER"` both work.
   - Validation messages for query parameters now name the parameter, for example `temperature: must be less than or equal to 2.0`.
 - Quota: about 12 Gemini requests (3 explain, 1 flash, 6 temperature, 1 timeout check, 1 spare), roughly 3,000 tokens.
+
+## Phase 3: Streaming
+- What it does: `GET /api/chat/stream?message=` sends the answer as server-sent events while Gemini writes it. `http://localhost:8091/stream.html` shows it filling in word by word.
+- Key classes: `chat.StreamController`, `chat.ResilientChat.stream(...)`, `chat.StreamChunk`, `chat.StreamFailure`, `static/stream.html`
+- How it works:
+  - `chatClient.prompt().user(..).stream().content()` returns a `Flux<String>`: a stream of text pieces that arrive over time, instead of one `String` at the end.
+  - Spring MVC (no WebFlux needed) turns a returned `Flux<ServerSentEvent<...>>` into a `text/event-stream` response: each event is `event:<name>` + `data:<json>` + a blank line, sent as soon as it exists.
+  - Events: `chunk` `{"text": ...}`, then `done`, or `failure` `{"status", "message"}`. Text goes inside JSON because SSE drops one leading space after `data:`, which would glue words together (`" world"` -> `"world"`).
+  - After the first byte the HTTP status is already 200, so errors cannot become a JSON 4xx/5xx any more. They become a `failure` event with the usual plain message. Bad input is checked before the stream starts and is still a JSON 400.
+  - Retry only before the first chunk (a retry after that would repeat text). No flash -> lite fallback in the stream.
+- Why streaming feels faster (same 400-word story, `gemini-3.5-flash-lite`): first words after **1.5 s**, full answer after 3.1 s; without streaming the user sees nothing for **3.3 s**. Total time is about the same; the wait before *something* appears is much shorter. The longer the answer, the bigger the difference.
+- Try it: `http/phase-03-streaming.http`, or open `http://localhost:8091/stream.html` in the browser.
+- Gotchas:
+  - **At first nothing was streamed:** all chunks arrived together at the end. Measured step by step: the Google SDK streams fine (first chunk after 0.9 s), Spring AI's `Flux` streams fine, and Spring MVC streams a test `Flux.interval` fine. The problem was the combination. Two fixes in `ResilientChat.stream`, both needed:
+    - `.subscribeOn(Schedulers.boundedElastic())`: the Gemini stream is read with blocking calls. Without this it ran on the web request thread, and the whole answer arrived at once.
+    - `.onBackpressureBuffer()`: Spring MVC asks for one item at a time, and the Gemini source only reads on demand. Without this, the first chunk came early and the rest at the end.
+  - The browser's `EventSource` reconnects by itself when a stream ends. That would send the same question again and use quota. `stream.html` closes the connection on `done` and `failure`.
+  - Our event is called `failure`, not `error`: `EventSource` uses `error` for its own connection problems.
+  - A `done` event with `new Object()` as data fails (Jackson cannot write an empty class). `Map.of()` gives `{}`.
+  - `spring.mvc.async.request-timeout: 90s` so Spring MVC does not close a long stream before Gemini's own 60s timeout.
+  - The startup warning "Cannot enhance @Configuration bean 'geminiClientConfig'" is fixed with `@Configuration(proxyBeanMethods = false)` (the class calls no other `@Bean` methods, so no proxy is needed).
+- Quota: about 12 Gemini requests (2 live tests, 3 timing runs, 4 debugging runs, 2 SDK comparison runs, 1 spare), roughly 8,000 tokens.

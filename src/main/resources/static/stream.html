@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>DocMind: streaming</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
+        form { display: flex; gap: .5rem; }
+        input[type=text] { flex: 1; padding: .5rem; font-size: 1rem; }
+        button { padding: .5rem 1rem; font-size: 1rem; }
+        #answer { white-space: pre-wrap; border: 1px solid #ccc; border-radius: 6px; padding: 1rem; min-height: 6rem; margin-top: 1rem; }
+        #status { color: #555; font-size: .9rem; margin-top: .5rem; }
+        .failure { color: #b00020; }
+    </style>
+</head>
+<body>
+<h1>DocMind streaming</h1>
+<p>The answer appears piece by piece while Gemini writes it. Each question uses 1 request of free quota.</p>
+
+<form id="form">
+    <input id="message" type="text" maxlength="2000" placeholder="Ask something..." value="Explain what streaming is in 3 short paragraphs.">
+    <select id="model">
+        <option value="lite">lite</option>
+        <option value="flash">flash</option>
+    </select>
+    <button id="send" type="submit">Send</button>
+</form>
+<div id="answer"></div>
+<div id="status"></div>
+
+<script>
+    const form = document.getElementById('form');
+    const answer = document.getElementById('answer');
+    const statusLine = document.getElementById('status');
+    const sendButton = document.getElementById('send');
+
+    form.addEventListener('submit', (e) => {
+        e.preventDefault();
+        const message = document.getElementById('message').value.trim();
+        if (!message) {
+            statusLine.textContent = 'Type a question first.';
+            return;
+        }
+        const model = document.getElementById('model').value;
+        const url = '/api/chat/stream?message=' + encodeURIComponent(message) + '&model=' + model;
+
+        answer.textContent = '';
+        answer.classList.remove('failure');
+        sendButton.disabled = true;
+        const started = performance.now();
+        let firstChunkAt = null;
+        statusLine.textContent = 'Waiting for the first words...';
+
+        const source = new EventSource(url);
+
+        // IMPORTANT: EventSource reconnects by itself when a stream ends. That would send the
+        // same question again and use more quota. So we always close it ourselves.
+        const finish = (text) => {
+            source.close();
+            sendButton.disabled = false;
+            statusLine.textContent = text;
+        };
+
+        source.addEventListener('chunk', (event) => {
+            if (firstChunkAt === null) {
+                firstChunkAt = performance.now();
+            }
+            answer.textContent += JSON.parse(event.data).text;
+        });
+
+        source.addEventListener('done', () => {
+            const first = firstChunkAt === null ? 'no' : Math.round(firstChunkAt - started);
+            const total = Math.round(performance.now() - started);
+            finish(`Done. First words after ${first} ms, full answer after ${total} ms.`);
+        });
+
+        source.addEventListener('failure', (event) => {
+            const failure = JSON.parse(event.data);
+            answer.classList.add('failure');
+            answer.textContent += (answer.textContent ? '\n\n' : '') + failure.message;
+            finish(`Failed (HTTP ${failure.status}).`);
+        });
+
+        // Built-in event: connection problem, or the server answered with a non-stream error (e.g. 400).
+        source.onerror = () => finish('Connection failed. Is the app running?');
+    });
+</script>
+</body>
+</html>

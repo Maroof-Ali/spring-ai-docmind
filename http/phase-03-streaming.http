@@ -1,0 +1,7 @@
+### Phase 3: stream an answer (events "chunk", then "done"). 1 request of free quota.
+# IntelliJ shows the events as they arrive. In a browser, open http://localhost:8091/stream.html
+GET http://localhost:8091/api/chat/stream?message=Write a short story of about 200 words about a robot learning to make coffee.
+Accept: text/event-stream
+
+### Phase 3: blank message -> normal JSON 400, no stream
+GET http://localhost:8091/api/chat/stream?message=%20

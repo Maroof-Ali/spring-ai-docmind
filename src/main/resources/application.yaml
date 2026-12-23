@@ -2,6 +2,12 @@ spring:
   application:
     name: docmind
 
+  # Streaming (phase 3): how long Spring MVC keeps a streamed response open.
+  # Longer than docmind.gemini.timeout (60s), so Gemini's own timeout fires first.
+  mvc:
+    async:
+      request-timeout: 90s
+
   ai:
     # Which provider backs each model type. We only use chat for now,
     # so the other Gemini models the starter can create are switched off.

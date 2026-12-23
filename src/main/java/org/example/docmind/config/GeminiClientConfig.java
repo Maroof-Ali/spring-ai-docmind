@@ -19,7 +19,7 @@ import java.time.Duration;
  * - turn the SDK retry off, so {@code chat.ResilientChat} is the only retry and it is logged;
  * - keep API version v1beta (the SDK default v1 rejects function calling and JSON output).
  */
-@Configuration
+@Configuration(proxyBeanMethods = false)
 public class GeminiClientConfig {
 
     static final String API_VERSION = "v1beta";

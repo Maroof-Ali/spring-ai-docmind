@@ -8,7 +8,12 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.stereotype.Service;
 
+import reactor.core.publisher.Flux;
+import reactor.core.scheduler.Schedulers;
+import reactor.util.retry.Retry;
+
 import java.time.Duration;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 
 /**
@@ -61,6 +66,41 @@ public class ResilientChat {
             }
             throw ex;
         }
+    }
+
+    /**
+     * Streams the answer piece by piece.
+     * Retries busy/timeout errors only before the first piece arrives: after that, a retry
+     * would send the same text twice. No flash -> lite fallback here, to keep it simple.
+     */
+    public Flux<String> stream(ModelChoice choice, UnaryOperator<ChatClient.ChatClientRequestSpec> prompt) {
+        String model = choice.modelName(properties.models());
+        int maxAttempts = Math.max(1, properties.retry().maxAttempts());
+
+        return Flux.defer(() -> {
+            var started = new AtomicBoolean(false);
+            // Flux.defer: build a new request on every retry (and catch errors thrown while building it)
+            return Flux.defer(() -> prompt.apply(chatClient.prompt())
+                            .options(ChatOptions.builder().model(model))
+                            .stream()
+                            .content())
+                    .doOnNext(piece -> started.set(true))
+                    .retryWhen(Retry.backoff(maxAttempts - 1, properties.retry().firstDelay())
+                            .jitter(0.0)
+                            .filter(ex -> !started.get() && aiFailures.isTemporary(ex))
+                            .doBeforeRetry(signal -> log.warn("{} failed temporarily before the first chunk, try {} of {}",
+                                    model, signal.totalRetries() + 1, maxAttempts))
+                            .onRetryExhaustedThrow((spec, signal) -> signal.failure()));
+        })
+                // Both lines are needed for real streaming in Spring MVC (measured in phase 3):
+                // 1. The Gemini stream is read with blocking calls. subscribeOn moves that work off the
+                //    web request thread (boundedElastic is Reactor's pool for blocking work). Without it,
+                //    the whole answer arrived at once.
+                // 2. Spring MVC asks for one item at a time, and the Gemini source only reads the next piece
+                //    when asked. onBackpressureBuffer asks the source for everything and keeps the pieces
+                //    until Spring MVC wants them. Without it, the first chunk came early, the rest at the end.
+                .subscribeOn(Schedulers.boundedElastic())
+                .onBackpressureBuffer();
     }
 
     private String callWithRetry(String model, Double temperature, UnaryOperator<ChatClient.ChatClientRequestSpec> prompt) {
