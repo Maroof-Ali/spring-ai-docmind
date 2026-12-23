@@ -238,3 +238,38 @@ One section per finished phase.
   - Unit tests share one Spring context, so the throttle slowed them down (15 calls per minute!). The test config sets `requests-per-minute: 1000`.
   - When to use a workflow instead of one big prompt: when steps can be checked in code (gates), when parts are independent (parallel), or when quality can be described (evaluator). Otherwise one prompt is cheaper and faster.
 - Quota: about 45 Gemini requests, roughly 40,000 tokens.
+
+## Phase 11: MCP server
+- What it does: DocMind offers three tools, `searchDocuments`, `listDocuments` and `readDocument`, to any MCP client (Claude Desktop, IDEs, other agents). There are two ways in: **stdio** (profile `mcp`, the client starts DocMind as a child process) and **Streamable HTTP** at `http://localhost:8091/mcp` inside the normal web app.
+- Key classes: `mcp.DocumentMcpTools` (`@McpTool`, `@McpToolParam`), `application-mcp.yaml`; starter `spring-ai-starter-mcp-server-webmvc`
+- How it works:
+  - **MCP** (Model Context Protocol) is a standard for "an AI app finds and calls tools in another program". The server says which tools exist (name, description, JSON schema); the *client's* model decides when to call them.
+  - `@McpTool(name, description, annotations = @McpAnnotations(readOnlyHint = true, ...))` on a Spring bean method; Spring AI's annotation scanner finds it and builds the schema from the parameters. The hints tell clients "safe, no side effects", so a client may skip asking the user.
+  - The tools reuse phase 7 (`FileTools` with the path guard) and phase 8 (vector store with local embeddings), so **no Gemini quota is used**: the client's own model does the thinking.
+  - **stdio**: JSON-RPC messages, one per line, on standard input/output. Anything else on stdout breaks the protocol, so `application-mcp.yaml` turns off the banner, the console log and the web server, and logs to `data/logs/docmind-mcp.log`.
+  - **Streamable HTTP**: `protocol: MODERN` is the new MCP version **2026-07-28**. It is stateless: no `initialize` handshake. Every request sends `MCP-Protocol-Version` and `Mcp-Method` headers plus `params._meta` with protocol version, client info and capabilities (see `http/phase-11-mcp.http`).
+- Try it:
+  - HTTP: `http/phase-11-mcp.http` (tools/list, a search, a blocked `../pom.xml`).
+  - stdio by hand: `./mvnw -q package -DskipTests`, then `java --enable-native-access=ALL-UNNAMED -Dspring.profiles.active=mcp -jar target/spring-ai-docmind-0.0.1-SNAPSHOT.jar` and paste JSON-RPC lines. Tested with a small script: `initialize` (4.4 s, mostly loading the embedding model) -> `tools/list` (3 tools, read-only) -> search "flat white price" -> `3.40 EUR` chunk (0.509) -> `readDocument("../pom.xml")` -> `isError: true`, "'..' is not allowed".
+- **Claude Desktop:** edit `~/Library/Application Support/Claude/claude_desktop_config.json` (Settings -> Developer -> Edit Config). Use **absolute paths**: Claude Desktop does not start in the project folder and does not read your shell's PATH.
+  ```json
+  {
+    "mcpServers": {
+      "docmind": {
+        "command": "/ABSOLUTE/PATH/TO/java-25/bin/java",
+        "args": ["--enable-native-access=ALL-UNNAMED", "-Dspring.profiles.active=mcp",
+                 "-jar", "/ABSOLUTE/PATH/TO/spring-ai-docmind/target/spring-ai-docmind-0.0.1-SNAPSHOT.jar"],
+        "env": { "DOCMIND_HOME": "/ABSOLUTE/PATH/TO/spring-ai-docmind" }
+      }
+    }
+  }
+  ```
+  Find your Java path with `java -XshowSettings:properties -version 2>&1 | grep java.home` (add `/bin/java`). Run `POST /api/ingest` once (web app) so `data/vectors.json` exists. Restart Claude Desktop and ask "Use docmind to find where the first aid kit is." I did **not** change your Claude Desktop config; that's for you to do.
+- Gotchas:
+  - **Protocol versions:** with `protocol: MODERN` the stdio server refused a normal client: "Unsupported protocol version 2025-06-18: this server does not support the initialize handshake; supported protocol versions: 2026-07-28". Most clients today still speak the classic protocol, so the `mcp` profile uses `protocol: STREAMABLE` (classic, with handshake). HTTP keeps MODERN as the stretch goal.
+  - **Wrong Java:** with a minimal PATH, `java` was an old system Java: "UnsupportedClassVersionError ... class file version 69.0 ... only recognizes up to 61.0" (69 = Java 25, 61 = Java 17). Hence the absolute path above.
+  - **Relative paths break** when another program starts us: `docs-sample`, `data/vectors.json` and `.model-cache` are all based on `DOCMIND_HOME` in the `mcp` profile.
+  - **H2 file lock:** the web app holds `data/docmind-db`. The MCP server needs no memory, so it uses an in-memory database and both can run at the same time.
+  - Errors in a tool are not crashes: an exception becomes a tool result with `isError: true` plus the message, so the client's model can react. (The message shows up twice there; that is how the SDK formats it.)
+  - `/mcp`, like every DocMind endpoint, has **no login**. Fine on your own laptop, but do not expose port 8091 to a network.
+- Quota: 0 Gemini requests.

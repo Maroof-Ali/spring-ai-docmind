@@ -1,0 +1,44 @@
+# Phase 11: run DocMind as an MCP server over stdio (for Claude Desktop and other MCP clients).
+#   java -Dspring.profiles.active=mcp -jar target/spring-ai-docmind-0.0.1-SNAPSHOT.jar
+#
+# With stdio, the client talks to us through standard input/output. Anything else printed to
+# stdout (the banner, log lines) would break the protocol, so all of that goes to a file.
+#
+# Claude Desktop starts the program from another folder, so every path is based on DOCMIND_HOME
+# (set it to the project folder in the client config).
+docmind:
+  home: ${DOCMIND_HOME:.}
+  docs-folder: ${docmind.home}/docs-sample
+  notes-folder: ${docmind.home}/data/notes
+  vector-store:
+    file: ${docmind.home}/data/vectors.json
+
+spring:
+  main:
+    web-application-type: none     # no Tomcat, no port
+    banner-mode: off
+  # The MCP server needs no conversation memory. An in-memory database also avoids the H2 file lock
+  # when the web app runs at the same time.
+  datasource:
+    url: jdbc:h2:mem:docmind-mcp;DB_CLOSE_DELAY=-1
+  ai:
+    mcp:
+      server:
+        enabled: true
+        stdio: true
+        # The classic protocol (initialize handshake, versions up to 2025-11-25), which Claude Desktop and
+        # most clients speak. MODERN (set for HTTP in application.yaml) only accepts 2026-07-28 clients.
+        protocol: STREAMABLE
+        name: docmind
+        version: 1.0.0
+        instructions: "Search and read a small set of made-up coffee shop documents. Use searchDocuments first."
+    embedding:
+      transformer:
+        cache:
+          directory: ${docmind.home}/.model-cache
+
+logging:
+  pattern:
+    console:                        # empty pattern = no console logging
+  file:
+    name: ${docmind.home}/data/logs/docmind-mcp.log

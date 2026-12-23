@@ -1,0 +1,40 @@
+### Phase 11: MCP over Streamable HTTP inside the web app (protocol MODERN, MCP 2026-07-28).
+### No handshake: every request names the protocol version and the method in headers and in _meta.
+
+### List the tools
+POST http://localhost:8091/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+MCP-Protocol-Version: 2026-07-28
+Mcp-Method: tools/list
+
+{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"_meta": {
+  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+  "io.modelcontextprotocol/clientInfo": {"name": "intellij", "version": "1"},
+  "io.modelcontextprotocol/clientCapabilities": {}}}}
+
+### Call searchDocuments
+POST http://localhost:8091/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+MCP-Protocol-Version: 2026-07-28
+Mcp-Method: tools/call
+Mcp-Name: searchDocuments
+
+{"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "searchDocuments", "arguments": {"query": "first aid kit", "k": 2}, "_meta": {
+  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+  "io.modelcontextprotocol/clientInfo": {"name": "intellij", "version": "1"},
+  "io.modelcontextprotocol/clientCapabilities": {}}}}
+
+### The path guard also protects MCP clients: this returns isError=true
+POST http://localhost:8091/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+MCP-Protocol-Version: 2026-07-28
+Mcp-Method: tools/call
+Mcp-Name: readDocument
+
+{"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "readDocument", "arguments": {"name": "../pom.xml"}, "_meta": {
+  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+  "io.modelcontextprotocol/clientInfo": {"name": "intellij", "version": "1"},
+  "io.modelcontextprotocol/clientCapabilities": {}}}}

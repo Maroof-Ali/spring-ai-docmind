@@ -27,6 +27,13 @@ spring:
       transformer:
         cache:
           directory: ./.model-cache
+    # MCP server (phase 11). In the web app: Streamable HTTP at http://localhost:8091/mcp
+    # (protocol MODERN). Profile "mcp" switches to stdio for Claude Desktop (application-mcp.yaml).
+    mcp:
+      server:
+        name: docmind
+        version: 1.0.0
+        protocol: MODERN
     # Tool calling (phase 7): limits per user turn, so a confused model cannot call tools forever.
     tools:
       limits:

@@ -96,6 +96,13 @@
             <artifactId>spring-ai-rag</artifactId>
         </dependency>
 
+        <!-- Phase 11: MCP server. The webmvc starter gives both transports: stdio (profile "mcp", for
+             Claude Desktop) and Streamable HTTP at /mcp inside the normal web app. -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-mcp-server-webmvc</artifactId>
+        </dependency>
+
         <!-- Tests: JUnit 5, AssertJ, Mockito, MockMvc -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
