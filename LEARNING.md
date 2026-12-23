@@ -1,6 +1,60 @@
 # DocMind: learning notes
 
-One section per finished phase.
+One section per phase. Each section says what the phase adds, how it works, how to try it, and what surprised us.
+Notes marked **Update (phase N)** show where a later phase changed something.
+
+## How to learn with these notes
+
+**Once:**
+1. Java 25, and your Gemini key in the environment: `export GEMINI_API_KEY=...` (from aistudio.google.com). Check it with `echo $GEMINI_API_KEY | cut -c1-6`. In IntelliJ, add it to the run configuration's environment variables too.
+2. In IntelliJ's run configuration: VM option `--enable-native-access=ALL-UNNAMED` (the local embedding model loads native code; `./mvnw spring-boot:run` already sets it).
+3. Start the app: run `DocMindApplication` in IntelliJ, or `./mvnw spring-boot:run`. It listens on **http://localhost:8091**.
+4. Call `POST /api/ingest` once (from `http/phase-08-ingest.http`). RAG, search, MCP and agents need the ingested documents.
+
+**Per phase:**
+1. Read the section below.
+2. Open the code: the "Key classes" are in `src/main/java/org/example/docmind/<package>/`. To see only what that phase added, use its commit from the table: `git show --stat <commit>`, then `git show <commit> -- src/main` (read it in IntelliJ: Git -> Log).
+3. Run the requests in `http/phase-NN-*.http`: open the file in IntelliJ and click the green arrow next to each request. Watch the app log too: retries, tool calls, throttle waits and fallbacks are all logged.
+4. Run the tests: `./mvnw test` (no API calls, about 20 seconds), or one class, for example `./mvnw test -Dtest=RagServiceTest`.
+5. Try the "Gotchas": they are the real problems we hit, and the best way to understand why the code looks the way it does.
+
+Run the code from the latest commit. Read old commits to see one phase in isolation, but don't run them: later phases fixed bugs in earlier ones.
+
+**Tests:** `./mvnw test` skips the tags that need more than Java:
+
+| Tag | Needs | Command | Tests |
+| --- | --- | --- | --- |
+| (none) | nothing | `./mvnw test` | all unit tests, mocked models |
+| `live` | Gemini key, a few requests | `./mvnw test -Dgroups=live` | `ChatLiveTest`, `StreamLiveTest`, `ExtractLiveTest`, `VisionLiveTest`, `RagLiveTest` |
+| `eval` | Gemini key, many requests: run rarely | `./mvnw test -Dgroups=eval -Dtest=RagEvalTest` | phase 15 (about 32 requests), phase 18 `ModelComparisonTest` (about 70) |
+| `docker` | Docker (Colima) | see phase 19 | `PgVectorStoreTest` |
+
+**Free quota:** gemini-3.5-flash-lite is the default and was enough for everything. gemini-3.8-flash (`?model=flash`) has only **5 requests per minute and 20 per day** on this key. `GET /api/usage` (phase 14) shows how much you used today. The day resets at midnight Pacific time.
+
+**Phases at a glance** (Gemini requests = roughly what one pass through the `.http` file costs):
+
+| Phase | Topic | Package | Commit | Try it | Gemini requests |
+| --- | --- | --- | --- | --- | --- |
+| 0 | Foundation | `common`, `config` | `e464f82` | `phase-00-foundation.http` | 0 |
+| 1 | First chat | `chat`, `config` | `a9b339e` | `phase-01-chat.http` | 2 |
+| 2 | Prompts, model choice, retry | `chat`, `config` | `195892e`, `8ba1295` | `phase-02-prompts.http` | 5 |
+| 3 | Streaming | `chat` | `7243b58` | `phase-03-streaming.http`, `/stream.html` | 2 |
+| 4 | Structured output | `extract` | `c772b9f` | `phase-04-extract.http` | 2 |
+| 5 | Images and PDFs | `vision` | `d44f1a4` | `phase-05-vision.http` | 2 |
+| 6 | Conversation memory | `session` | `f2805bb` | `phase-06-session.http` | 3 |
+| 7 | Tool calling | `tools` | `3e35390` | `phase-07-tools.http` | 6 |
+| 8 | Embeddings and ingestion | `ingest` | `0d3d7a4` | `phase-08-ingest.http` | 0 |
+| 9 | RAG | `rag` | `e7fa3b8` | `phase-09-rag.http` | 8 |
+| 10 | Agentic workflows | `agents` | `6273fc6` | `phase-10-agents.http` | 20 |
+| 11 | MCP server | `mcp` | `13826a5` | `phase-11-mcp.http` | 0 |
+| 12 | MCP client (start `mcp-supplier-server` first) | `mcp.client` | `43b276a` | `phase-12-mcp-client.http` | 4 |
+| 13 | Guardrails | `guard` | `1ea9491` | `phase-13-guard.http` | 6 |
+| 14 | Observability and cost | `observe` | `d220e11` | `phase-14-observe.http` | 3 |
+| 15 | Evaluation | `eval` | `aa3845e` | `./mvnw test -Dgroups=eval -Dtest=RagEvalTest` | 32 |
+| 16 | Decision models | `decision` | `5ce2bb1` | `phase-16-decision.http` | 5 |
+| 17 | LangChain4j | `lc4j` | `e0f7d24` | `phase-17-lc4j.http` | 6 |
+| 18 | Model and framework comparison | `eval`, `lc4j` | `88a8d32` | `phase-18-compare.http` | 70 |
+| 19 | pgvector (optional, Docker) | `config`, `ingest` | `599f86c` | `phase-19-pgvector.http` | 4 |
 
 ## Phase 0: Foundation
 - What it does: Turns the empty IntelliJ project into a Spring Boot 4.2 app with Java 25 and the Spring AI 2.1 BOM, clean JSON errors and a startup check for the Gemini API key. No AI calls yet.
@@ -10,6 +64,7 @@ One section per finished phase.
   - `@RestControllerAdvice` catches exceptions from every controller and returns an `ApiError` record as JSON. The stack trace goes only to the server log.
   - `ApiKeyStartupCheck` runs when the app is ready and warns if `GEMINI_API_KEY` is empty. It never prints the key.
   - Surefire skips tests tagged `live` or `eval` by default. Passing `-Dgroups=live` turns them back on (a Maven profile clears the exclude list).
+  - **Update (phase 19):** the tag `docker` is skipped by default too.
 - Try it: `http/phase-00-foundation.http`, for example `GET http://localhost:8091/actuator/health` returns `{"status":"UP"}`.
 - Gotchas:
   - In Boot 4, `spring-boot-starter-web` is deprecated. The new name is `spring-boot-starter-webmvc`. The test starter is `spring-boot-starter-webmvc-test`, and `@WebMvcTest` moved to `org.springframework.boot.webmvc.test.autoconfigure`.
@@ -25,6 +80,7 @@ One section per finished phase.
   - `ChatModel` is the low-level interface: one call to one provider (`call(Prompt)` -> `ChatResponse`). `ChatClient` is the fluent API on top (`prompt().user(..).call().content()`) that later adds system messages, advisors, memory, tools and structured output. Both are provider-neutral.
   - The key travels: env var `GEMINI_API_KEY` -> `${GEMINI_API_KEY:not-set}` in `application.yaml` -> `spring.ai.google.genai.api-key` -> the Google GenAI client. It is never in the repo or the logs.
   - `spring.ai.model.*: none` switches off the Gemini embedding, image, speech, transcription and decision models the starter would also create.
+  - **Update (phase 16):** the decision model is now on (`spring.ai.model.decision: google-genai`).
   - Gemini errors are turned into plain JSON: bad key -> 502, rate limit -> 429 "Free tier limit reached...", busy -> 503, network/timeout -> 504.
 - Try it: `http/phase-01-chat.http`, for example `GET http://localhost:8091/api/chat?message=In one sentence, what is Spring AI?`
 - Gotchas:
@@ -45,6 +101,7 @@ One section per finished phase.
   - **PromptTemplate:** `explain.st` holds `{topic}` and `{level}` placeholders. `new PromptTemplate(resource).render(Map.of(...))` fills them in, so the prompt text lives in a file, not in Java code.
   - **Default vs request options:** `application.yaml` sets the defaults (model, max tokens). `.options(ChatOptions.builder().model(..).temperature(..))` on one request changes only those fields; the rest is merged from the defaults (the test checks max tokens is still 1024). Provider-neutral `ChatOptions` is enough for model and temperature; `GoogleGenAiChatOptions` is only needed for Gemini-only settings.
   - **Retry and fallback (`ResilientChat`):** 503/timeout -> up to 3 tries per model, waiting 1s then 2s. 429 and bad key -> no retry. Flash still busy -> lite, logged as "fell back to ...". At most 6 calls per request.
+  - **Update (phase 6):** the retry and fallback moved into `chat.RetryAdvisor`, so that only the model call repeats (see the phase 6 gotcha). `ResilientChat` now just adds the advisors.
 - Try it: `http/phase-02-prompts.http`, for example `POST http://localhost:8091/api/chat/explain` with `{"topic": "vector embeddings", "level": "beginner"}`.
 - Temperature experiment (`gemini-3.5-flash-lite`, "Give me one name for a coffee shop. Reply with the name only.", 3 runs each):
   - 0.0: "Bean & Leaf", "Beanstalk", "Bean & Leaf"
@@ -130,6 +187,7 @@ One section per finished phase.
   - Per request: `p.advisors(memoryAdvisors).advisors(SessionAdvisors.session(id))`. The session is created on first use. Without the header, no memory advisors are added, so normal chat stays stateless and cheap.
   - **Compaction:** `TurnCountTrigger(20)` + `WindowCompactionStrategy.lastTurns(10)`: once a conversation has more than 20 turns, only the last 10 are kept. The test (with 4 and 2) shows the model then only sees the latest turns.
   - Storage: `spring-ai-starter-model-session-jdbc` + H2 (`jdbc:h2:file:./data/docmind-db`), tables created by `spring.ai.session.repository.jdbc.initialize-schema: always`. No database server.
+  - **Update (phase 19):** in profile `pgvector` the same session tables live in PostgreSQL instead.
 - Try it: `http/phase-06-session.http`. Real run: turn 1 "my name is Maya, favourite drink flat white"; turn 2 "What is my name and what do I like to drink?" -> "Your name is Maya, and your favorite drink is a flat white."
 - Why memory raises cost: every turn re-sends all earlier turns as input tokens. Turn 10 of a chat pays for turns 1 to 9 again. Compaction puts a ceiling on that.
 - Gotchas:
@@ -166,8 +224,10 @@ One section per finished phase.
   - **Embedding** = a list of numbers (here 384) that describes the *meaning* of a text. Texts with similar meaning get vectors that point in a similar direction. "Similarity" is the cosine of the angle (1 = same direction).
   - `spring-ai-starter-model-transformers` runs `all-MiniLM-L6-v2` with ONNX Runtime **inside the JVM**: no API call, no quota, no install. The 87 MB model downloads once into `./.model-cache`.
   - **Read -> split -> embed -> store:** the readers make `Document`s (one per PDF page / Markdown section); `TokenTextSplitter` (300 tokens, 50 overlap) cuts long ones; `vectorStore.add(...)` embeds and stores them. Every chunk gets metadata `source` (file name) and, for PDFs, `page`.
+  - **Update (phases 9, 10, 13):** chunks are now 100 tokens with 15 overlap (phase 9), each Markdown chunk starts with its section heading (phase 10), and chunks that look like prompt injection are quarantined (phase 13). Changing any of these re-ingests every file automatically.
   - **No duplicates:** each chunk id is `UUID(source + "#" + index)`, and `data/ingested.json` remembers each file's SHA-256 hash and chunk ids. Unchanged file -> skipped (second run: 34 ms, 0 chunks); changed -> old chunks deleted, new ones added; file removed -> its chunks deleted.
-  - `SimpleVectorStore` keeps everything in memory and compares the question with **every** chunk. Fine for hundreds or a few thousand chunks. A real vector database (pgvector, etc.) uses an index (HNSW) to stay fast with millions, and keeps data safe with many users.
+  - **Update (phase 19):** a file is skipped only if the store still has its chunks (one local search), so a deleted `vectors.json` or a new database is filled again. Each store has its own manifest.
+  - `SimpleVectorStore` keeps everything in memory and compares the question with **every** chunk. Fine for hundreds or a few thousand chunks. A real vector database (pgvector, etc.) uses an index (HNSW) to stay fast with millions, and keeps data safe with many users. Phase 19 adds pgvector as an optional profile.
 - Try it: `http/phase-08-ingest.http`. Real scores:
   - "vacation days for employees" -> 0.581 "Full-time staff get 25 days of paid holiday..." (no shared key word: that is semantic search).
   - "When is the shop closed?" -> 0.55 the opening-hours chunk.
@@ -217,6 +277,7 @@ One section per finished phase.
   - **Orchestrator-workers:** the model *plans* the sub-tasks at run time (structured `Plan`), workers run them (here: RAG questions, in parallel), a last call writes the result. The plan is untrusted: empty questions are dropped and at most 4 workers run.
   - **Evaluator-optimizer:** a draft call, then a reviewer call with clear criteria (structured `Critique{pass, score, issues}`). The issues go into the next draft. Hard limit: 3 rounds.
   - **Throttle:** `ThrottleAdvisor` runs before every model call (also retries and the RAG rewrite calls). It allows at most 2 calls at once and 15 per minute, waits for a free slot, and after 60 s fails with 429 "Free tier limit reached...". Settings: `docmind.throttle.*`.
+  - **Update (phases 16 to 18):** calls that do not go through `ChatClient` (the decision model, LangChain4j) use `ThrottleAdvisor.around(...)` for the same limit.
   - **Counting calls:** `ApiCallCounter` uses a Java 25 `ScopedValue`: a value visible to everything called inside `count(...)` on that thread. Work on other threads must take it along (`ApiCallCounter.inherit(...)`).
 - Try it: `http/phase-10-agents.http`. Real runs:
 
@@ -264,7 +325,7 @@ One section per finished phase.
     }
   }
   ```
-  Find your Java path with `java -XshowSettings:properties -version 2>&1 | grep java.home` (add `/bin/java`). Run `POST /api/ingest` once (web app) so `data/vectors.json` exists. Restart Claude Desktop and ask "Use docmind to find where the first aid kit is." I did **not** change your Claude Desktop config; that's for you to do.
+  Find your Java path with `java -XshowSettings:properties -version 2>&1 | grep java.home` (add `/bin/java`). Run `POST /api/ingest` once (web app, default profile) so `data/vectors.json` exists: the `mcp` profile always reads that file, not pgvector. Restart Claude Desktop and ask "Use docmind to find where the first aid kit is." I did **not** change your Claude Desktop config; that's for you to do.
 - Gotchas:
   - **Protocol versions:** with `protocol: MODERN` the stdio server refused a normal client: "Unsupported protocol version 2025-06-18: this server does not support the initialize handshake; supported protocol versions: 2026-07-28". Most clients today still speak the classic protocol, so the `mcp` profile uses `protocol: STREAMABLE` (classic, with handshake). HTTP keeps MODERN as the stretch goal.
   - **Wrong Java:** with a minimal PATH, `java` was an old system Java: "UnsupportedClassVersionError ... class file version 69.0 ... only recognizes up to 61.0" (69 = Java 25, 61 = Java 17). Hence the absolute path above.
