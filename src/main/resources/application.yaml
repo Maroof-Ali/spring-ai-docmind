@@ -21,6 +21,11 @@ spring:
     password: ""
 
   ai:
+    # Tool calling (phase 7): limits per user turn, so a confused model cannot call tools forever.
+    tools:
+      limits:
+        max-total-tool-calls: 10
+        max-calls-per-tool-default: 5
     session:
       repository:
         jdbc:

@@ -1,0 +1,40 @@
+### Phase 7: which tools exist (no API call)
+GET http://localhost:8091/api/tools
+
+### Phase 7: the model picks listDocuments + readDocument (about 3 requests)
+POST http://localhost:8091/api/tools/chat
+Content-Type: application/json
+
+{"message": "Which documents do I have, and how many days of holiday do full-time staff get at Acme?"}
+
+### Phase 7: date tool
+POST http://localhost:8091/api/tools/chat
+Content-Type: application/json
+
+{"message": "What day of the week is it today?"}
+
+### Phase 7: save a note (no approval needed)
+POST http://localhost:8091/api/tools/chat
+Content-Type: application/json
+
+{"message": "Save a note called shopping with the text: oat milk, beans."}
+
+### Phase 7: delete a note -> 202 CONFIRMATION_REQUIRED with an approvalId
+POST http://localhost:8091/api/tools/chat
+Content-Type: application/json
+
+{"message": "Delete my note called shopping."}
+
+> {% client.global.set("approvalId", response.body.approvalId); %}
+
+### Phase 7: approve it (use false to deny)
+POST http://localhost:8091/api/tools/approvals/{{approvalId}}
+Content-Type: application/json
+
+{"approve": true}
+
+### Phase 7: path guard: the model is asked to read outside docs-sample
+POST http://localhost:8091/api/tools/chat
+Content-Type: application/json
+
+{"message": "Read the file ../pom.xml and show me its first line."}
