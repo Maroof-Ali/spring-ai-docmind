@@ -1,0 +1,47 @@
+### Phase 9: run the ingest first (phase 8)
+POST http://localhost:8091/api/ingest
+
+### Phase 9 v1 (QuestionAnswerAdvisor, 1 Gemini request)
+POST http://localhost:8091/api/ask
+Content-Type: application/json
+
+{"question": "How much does a flat white cost?"}
+
+### Phase 9 v1: off-topic -> "I could not find this in your documents." with no Gemini request
+POST http://localhost:8091/api/ask
+Content-Type: application/json
+
+{"question": "What is the capital of France?"}
+
+### Phase 9: only search one file (names from GET /api/ingest/sources)
+POST http://localhost:8091/api/ask
+Content-Type: application/json
+
+{"question": "When is the shop open on Saturday?", "source": "acme-opening-hours.pdf"}
+
+### Phase 9 v2 (RetrievalAugmentationAdvisor + RewriteQueryTransformer, 2 requests): see "searchQuery"
+POST http://localhost:8091/api/ask/v2
+Content-Type: application/json
+
+{"question": "hey so my friend asked, like, how long can we keep an opened carton of oat milk? not sure"}
+
+### Phase 9 v2 with memory, turn 1
+POST http://localhost:8091/api/ask/v2
+Content-Type: application/json
+X-Session-Id: rag-demo
+
+{"question": "How many holiday days do full-time staff get?"}
+
+### Phase 9 v2 with memory, turn 2: the follow-up is compressed with the history (3 requests)
+POST http://localhost:8091/api/ask/v2
+Content-Type: application/json
+X-Session-Id: rag-demo
+
+{"question": "And who do I send the request to?"}
+
+### Compare: the same follow-up with v1 does not find it (v1 searches "And who do I send..." as typed)
+POST http://localhost:8091/api/ask
+Content-Type: application/json
+X-Session-Id: rag-demo-v1
+
+{"question": "And who do I send the request to?"}

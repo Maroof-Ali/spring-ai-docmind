@@ -94,6 +94,15 @@ class IngestServiceTest {
     }
 
     @Test
+    void newChunkSettingsReIngestEverything() {
+        ingest.ingestAll();
+        var other = new IngestService(new DocsFolder(docsDir.toString()), store, JsonMapper.builder().build(),
+                temp.resolve("data/vectors.json").toString(), 100, 15);
+
+        assertThat(other.ingestAll().filesRead()).isEqualTo(2);
+    }
+
+    @Test
     void storeIsSavedAndCanBeLoadedAgain() {
         ingest.ingestAll();
         var reloaded = SimpleVectorStore.builder(new FakeEmbeddingModel()).build();

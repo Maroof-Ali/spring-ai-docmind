@@ -67,22 +67,30 @@ public class IngestService {
     private final TokenTextSplitter splitter;
     private final Path vectorFile;
     private final Path manifestFile;
+    /** Part of every file's fingerprint: new chunk settings must re-ingest all files. */
+    private final String settings;
 
     public IngestService(DocsFolder docs, SimpleVectorStore vectorStore, JsonMapper jsonMapper,
                          @Value("${docmind.vector-store.file:data/vectors.json}") String vectorFile,
-                         @Value("${docmind.ingest.chunk-size:300}") int chunkSize,
-                         @Value("${docmind.ingest.chunk-overlap:50}") int chunkOverlap) {
+                         @Value("${docmind.ingest.chunk-size:100}") int chunkSize,
+                         @Value("${docmind.ingest.chunk-overlap:15}") int chunkOverlap) {
         this.docs = docs;
         this.vectorStore = vectorStore;
         this.jsonMapper = jsonMapper;
         this.vectorFile = Path.of(vectorFile);
         this.manifestFile = this.vectorFile.resolveSibling("ingested.json");
+        this.settings = "chunk=" + chunkSize + "/" + chunkOverlap;
         this.splitter = TokenTextSplitter.builder()
                 .withChunkSize(chunkSize)
                 .withChunkOverlap(chunkOverlap)
                 .withMinChunkSizeChars(100)
                 .withMinChunkLengthToEmbed(10)
                 .build();
+    }
+
+    /** Documents that can be ingested (README.md is left out). */
+    public List<String> sources() {
+        return docs.listDocuments().stream().filter(s -> !s.equals(README)).toList();
     }
 
     /** synchronized: two ingests at the same time would mix up the manifest. */
@@ -97,7 +105,7 @@ public class IngestService {
                 continue;
             }
             Path file = docs.resolve(source, java.util.Set.of(".md", ".txt", ".pdf"));
-            String hash = sha256(file);
+            String hash = sha256(file) + "|" + settings;
             ManifestEntry old = manifest.get(source);
             if (old != null && old.sha256().equals(hash)) {
                 updated.put(source, old);

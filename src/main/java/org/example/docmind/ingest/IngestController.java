@@ -33,6 +33,12 @@ public class IngestController {
         return ingestService.ingestAll();
     }
 
+    /** GET /api/ingest/sources: file names you can use as a "source" filter. */
+    @GetMapping("/api/ingest/sources")
+    public List<String> sources() {
+        return ingestService.sources();
+    }
+
     /** GET /api/search?q=holiday&k=5: the k chunks most similar to the question, best first. */
     @GetMapping("/api/search")
     public List<SearchHit> search(@RequestParam @NotBlank @Size(max = 500) String q,

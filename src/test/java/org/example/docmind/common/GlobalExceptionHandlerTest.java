@@ -30,6 +30,11 @@ class GlobalExceptionHandlerTest {
             throw new IllegalStateException("secret internal detail");
         }
 
+        @org.springframework.web.bind.annotation.PostMapping("/test/json")
+        String json(@org.springframework.web.bind.annotation.RequestBody java.util.Map<String, Object> body) {
+            return "ok";
+        }
+
         @GetMapping("/test/echo")
         String echo(@RequestParam String message) {
             return message;
@@ -48,6 +53,14 @@ class GlobalExceptionHandlerTest {
                 .andExpect(jsonPath("$.path").value("/test/boom"))
                 .andExpect(content().string(not(containsString("secret internal detail"))))
                 .andExpect(content().string(not(containsString("at org.example"))));
+    }
+
+    @Test
+    void wrongContentTypeReturns415() throws Exception {
+        mvc.perform(org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post("/test/json")
+                        .contentType("text/plain").content("hi"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.message").value(containsString("application/json")));
     }
 
     @Test

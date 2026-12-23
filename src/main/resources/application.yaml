@@ -70,8 +70,11 @@ docmind:
   vector-store:
     file: data/vectors.json       # where the in-memory vector store is saved (phase 8)
   ingest:
-    chunk-size: 300               # tokens per chunk
-    chunk-overlap: 50             # tokens shared with the previous chunk, so a sentence cut in two is not lost
+    chunk-size: 100               # tokens per chunk. 300 mixed many topics in one chunk: "flat white" scored 0.20; 100 -> 0.52
+    chunk-overlap: 15             # tokens shared with the previous chunk, so a sentence cut in two is not lost
+  rag:
+    top-k: 4                      # how many chunks go into the prompt
+    similarity-threshold: 0.4     # chunks below this are ignored. 0.5 missed a real match (0.476); off-topic scored 0.13-0.17
   gemini:
     timeout: 60s                  # per request; slower calls become a timeout (see config/GeminiClientConfig)
   retry:

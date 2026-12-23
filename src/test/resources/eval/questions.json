@@ -1,0 +1,12 @@
+[
+  {"id": 1, "question": "How many days of paid holiday do full-time staff get?", "expected": "25 days per year.", "source": "acme-coffee-handbook.md"},
+  {"id": 2, "question": "Who should holiday requests be sent to, and how far ahead?", "expected": "To the store manager, Priya Nolan, at least two weeks ahead.", "source": "acme-coffee-handbook.md"},
+  {"id": 3, "question": "When does the morning shift start and end?", "expected": "It starts at 6:30 and ends at 12:30.", "source": "acme-coffee-handbook.md"},
+  {"id": 4, "question": "How late can staff clock in after a shift starts?", "expected": "No later than 5 minutes after the shift starts.", "source": "acme-coffee-handbook.md"},
+  {"id": 5, "question": "How many grams of coffee go into an espresso, and how long should it take?", "expected": "18 grams, 25 to 30 seconds.", "source": "acme-coffee-handbook.md"},
+  {"id": 6, "question": "Within how many days must opened oat milk be used?", "expected": "Within 3 days.", "source": "acme-coffee-handbook.md"},
+  {"id": 7, "question": "Where is the first aid kit?", "expected": "Under the till.", "source": "acme-coffee-handbook.md"},
+  {"id": 8, "question": "How much does a flat white cost?", "expected": "3.40 EUR.", "source": "acme-opening-hours.pdf"},
+  {"id": 9, "question": "How much extra is oat milk, and how does the loyalty card work?", "expected": "Oat milk is +0.40 EUR; the 10th coffee is free.", "source": "acme-opening-hours.pdf"},
+  {"id": 10, "question": "What are the opening hours on Saturday, and is the shop open on Sunday?", "expected": "Saturday 8:00 to 14:00; closed on Sunday.", "source": "acme-opening-hours.pdf"}
+]
