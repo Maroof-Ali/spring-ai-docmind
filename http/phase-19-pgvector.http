@@ -1,0 +1,29 @@
+### Phase 19 (optional): pgvector. Start the app with the profile:
+###   ./mvnw spring-boot:run -Dspring-boot.run.profiles=pgvector
+### (the database must run first: see application-pgvector.yaml or LEARNING.md)
+
+### 1. A new store starts empty: ingest once. A second run skips every file.
+POST http://localhost:8091/api/ingest
+
+### 2. Same search, now in PostgreSQL (score = cosine similarity, as with SimpleVectorStore)
+GET http://localhost:8091/api/search?q=How much does a flat white cost?&k=3&threshold=0
+
+### 3. RAG works unchanged
+POST http://localhost:8091/api/ask
+Content-Type: application/json
+
+{"question": "How much does a flat white cost?"}
+
+### 4. Sessions are in Postgres too (table ai_session_event)
+POST http://localhost:8091/api/ask/v2
+Content-Type: application/json
+X-Session-Id: pg-demo-1
+
+{"question": "Who should holiday requests be sent to?"}
+
+###
+POST http://localhost:8091/api/ask/v2
+Content-Type: application/json
+X-Session-Id: pg-demo-1
+
+{"question": "And how far ahead?"}

@@ -11,6 +11,9 @@ import org.springframework.ai.reader.markdown.config.MarkdownDocumentReaderConfi
 import org.springframework.ai.reader.pdf.PagePdfDocumentReader;
 import org.springframework.ai.transformer.splitter.TokenTextSplitter;
 import org.springframework.ai.vectorstore.SimpleVectorStore;
+import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.ai.vectorstore.filter.FilterExpressionBuilder;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.FileSystemResource;
 import org.springframework.stereotype.Service;
@@ -71,7 +74,7 @@ public class IngestService {
     }
 
     private final DocsFolder docs;
-    private final SimpleVectorStore vectorStore;
+    private final VectorStore vectorStore;
     private final JsonMapper jsonMapper;
     private final TokenTextSplitter splitter;
     private final Path vectorFile;
@@ -79,15 +82,17 @@ public class IngestService {
     /** Part of every file's fingerprint: new chunk settings must re-ingest all files. */
     private final String settings;
 
-    public IngestService(DocsFolder docs, SimpleVectorStore vectorStore, JsonMapper jsonMapper,
+    public IngestService(DocsFolder docs, VectorStore vectorStore, JsonMapper jsonMapper,
                          @Value("${docmind.vector-store.file:data/vectors.json}") String vectorFile,
+                         @Value("${docmind.vector-store.manifest:}") String manifest,
                          @Value("${docmind.ingest.chunk-size:100}") int chunkSize,
                          @Value("${docmind.ingest.chunk-overlap:15}") int chunkOverlap) {
         this.docs = docs;
         this.vectorStore = vectorStore;
         this.jsonMapper = jsonMapper;
         this.vectorFile = Path.of(vectorFile);
-        this.manifestFile = this.vectorFile.resolveSibling("ingested.json");
+        // One manifest per store: switching to pgvector must not skip files that are only in vectors.json.
+        this.manifestFile = manifest.isBlank() ? this.vectorFile.resolveSibling("ingested.json") : Path.of(manifest);
         this.settings = "chunk=" + chunkSize + "/" + chunkOverlap + ",headers,guard";
         this.splitter = TokenTextSplitter.builder()
                 .withChunkSize(chunkSize)
@@ -117,7 +122,7 @@ public class IngestService {
             Path file = docs.resolve(source, java.util.Set.of(".md", ".txt", ".pdf"));
             String hash = sha256(file) + "|" + settings;
             ManifestEntry old = manifest.get(source);
-            if (old != null && old.sha256().equals(hash)) {
+            if (old != null && old.sha256().equals(hash) && stillStored(source, old)) {
                 updated.put(source, old);
                 skipped++;
                 continue;
@@ -210,6 +215,25 @@ public class IngestService {
         return new TextReader(resource).get();
     }
 
+    /**
+     * The manifest says "already ingested", but is it really in the store? A new database, a wiped
+     * Docker volume or a deleted vectors.json would otherwise never be filled again.
+     * One local search with a filter on the source (no API call).
+     */
+    private boolean stillStored(String source, ManifestEntry entry) {
+        if (entry.chunkIds().isEmpty()) {
+            return true;
+        }
+        var request = SearchRequest.builder().query(source).topK(1).similarityThresholdAll()
+                .filterExpression(new FilterExpressionBuilder().eq(SOURCE, source).build())
+                .build();
+        boolean found = !vectorStore.similaritySearch(request).isEmpty();
+        if (!found) {
+            log.info("{} is in the manifest but not in the vector store: ingesting it again", source);
+        }
+        return found;
+    }
+
     private Map<String, ManifestEntry> loadManifest() {
         if (!Files.isRegularFile(manifestFile)) {
             return Map.of();
@@ -221,7 +245,9 @@ public class IngestService {
     private void save(Map<String, ManifestEntry> manifest) {
         try {
             Files.createDirectories(vectorFile.toAbsolutePath().getParent());
-            vectorStore.save(vectorFile.toFile());
+            if (vectorStore instanceof SimpleVectorStore simple) {
+                simple.save(vectorFile.toFile());   // a database (pgvector) saves by itself
+            }
             jsonMapper.writerWithDefaultPrettyPrinter().writeValue(manifestFile.toFile(), manifest);
         } catch (IOException e) {
             throw new UncheckedIOException(e);

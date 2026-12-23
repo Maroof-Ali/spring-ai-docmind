@@ -21,6 +21,10 @@ spring:
     password: ""
 
   ai:
+    # Which vector store: "simple" (in memory + data/vectors.json, the default, no Docker)
+    # or "pgvector" (profile pgvector, see application-pgvector.yaml).
+    vectorstore:
+      type: simple
     # Local embeddings (phase 8): all-MiniLM-L6-v2, 384 numbers per text, runs in the JVM, no API quota.
     # The 90 MB model downloads once into ./.model-cache (git-ignored).
     embedding:

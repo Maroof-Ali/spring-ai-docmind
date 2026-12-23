@@ -42,7 +42,7 @@ class IngestServiceTest {
         Files.copy(Path.of("docs-sample/acme-opening-hours.pdf"), docsDir.resolve("hours.pdf"));
         store = SimpleVectorStore.builder(new FakeEmbeddingModel()).build();
         ingest = new IngestService(new DocsFolder(docsDir.toString()), store, JsonMapper.builder().build(),
-                temp.resolve("data/vectors.json").toString(), 300, 50);
+                temp.resolve("data/vectors.json").toString(), "", 300, 50);
     }
 
     private List<Document> search(String query) {
@@ -97,9 +97,24 @@ class IngestServiceTest {
     void newChunkSettingsReIngestEverything() {
         ingest.ingestAll();
         var other = new IngestService(new DocsFolder(docsDir.toString()), store, JsonMapper.builder().build(),
-                temp.resolve("data/vectors.json").toString(), 100, 15);
+                temp.resolve("data/vectors.json").toString(), "", 100, 15);
 
         assertThat(other.ingestAll().filesRead()).isEqualTo(2);
+    }
+
+    @Test
+    void anEmptyStoreIsFilledAgainEvenIfTheManifestSaysDone() {
+        // Like a new pgvector database or a wiped Docker volume: the manifest file is still there.
+        ingest.ingestAll();
+        var emptyStore = SimpleVectorStore.builder(new FakeEmbeddingModel()).build();
+        var other = new IngestService(new DocsFolder(docsDir.toString()), emptyStore, JsonMapper.builder().build(),
+                temp.resolve("data/vectors.json").toString(), "", 300, 50);
+
+        var result = other.ingestAll();
+
+        assertThat(result.filesRead()).isEqualTo(2);
+        assertThat(result.filesSkipped()).isZero();
+        assertThat(other.ingestAll().filesSkipped()).isEqualTo(2);   // and the next run skips again
     }
 
     @Test

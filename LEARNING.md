@@ -464,3 +464,36 @@ One section per finished phase.
   - Two lite runs failed once with fast, non-retried errors (most likely a per-minute 429, because LangChain4j's inner tool requests bypass the throttle). They passed on re-run; the CSV holds the clean re-run.
 - **Still to do (owner, on another day):** finish the flash half with `-Dcompare.models=flash -Dcompare.runs=1 -Dcompare.rpm=4` (about 12 requests, fits in 20 a day).
 - Quota: about 140 requests on lite and 22 on flash (which used up the flash daily quota).
+
+## Phase 19 (optional): pgvector in PostgreSQL
+- What it does: profile `pgvector` stores the vectors, and the chat sessions, in PostgreSQL with the pgvector extension, running in Docker (Colima). Without the profile nothing changes: `SimpleVectorStore` + `data/vectors.json` + H2, no Docker needed.
+- Key classes and files: `application-pgvector.yaml`, `config.VectorStoreConfig` (the `SimpleVectorStore` bean is now `@ConditionalOnProperty(spring.ai.vectorstore.type=simple)`), Spring AI `PgVectorStore` (auto-configured), `ingest.IngestService` (works with any `VectorStore`), test `ingest.PgVectorStoreTest` (tag `docker`, Testcontainers)
+- How it works:
+  - **One switch:** `spring.ai.vectorstore.type` is `simple` by default and `pgvector` in the profile. The rest of the app only knows the `VectorStore` interface, so RAG, search, MCP tools and agents work unchanged.
+  - **The table:** Spring AI creates `vector_store` (id, content, metadata as `json`, embedding as `vector(384)`) and an **HNSW index**. HNSW is a graph that finds the nearest vectors without comparing against every row. With 11 chunks it doesn't matter; with millions it is the difference between milliseconds and seconds.
+  - **Score:** `PgVectorStore` returns `1 - cosine distance`, which is the cosine similarity, the same as `SimpleVectorStore`. The flat-white search scored 0.474 in both, so the 0.4 threshold stays.
+  - **Sessions:** the Phase 6 session tables (`ai_session`, `ai_session_event`, `ai_session_index`) move to the same Postgres; Spring AI ships a Postgres schema.
+  - **Password:** generated once into `.env` (git-ignored, only you can read it). The profile reads it with `spring.config.import: optional:file:.env[.properties]`. A real `DOCMIND_DB_PASSWORD` environment variable wins.
+- Try it:
+  ```bash
+  # once: start the database (data stays in the Docker volume docmind-pgdata)
+  docker run -d --name docmind-pgvector -p 127.0.0.1:5432:5432 \
+    -e POSTGRES_DB=docmind -e POSTGRES_USER=docmind \
+    -e POSTGRES_PASSWORD="$(sed -n 's/^DOCMIND_DB_PASSWORD=//p' .env)" \
+    -v docmind-pgdata:/var/lib/postgresql/data pgvector/pgvector:pg17
+  docker stop docmind-pgvector     # stop;  docker start docmind-pgvector  to start again
+
+  ./mvnw spring-boot:run -Dspring-boot.run.profiles=pgvector    # then POST /api/ingest once
+  docker exec -it docmind-pgvector psql -U docmind -d docmind  # look inside: \dt, select metadata from vector_store;
+  ```
+  In IntelliJ: Run configuration -> Active profiles: `pgvector`. Requests: `http/phase-19-pgvector.http`.
+- Real results: ingest of 3 files into Postgres in 0.6 s (11 chunks, 1 quarantined), re-ingest skipped all in 35 ms. Flat white answer 3.40 EUR, off-topic "not found", session follow-up "At least two weeks ahead". After `docker restart` the data was still there and the app reconnected by itself.
+- Gotchas:
+  - **The manifest problem:** ingest skips files listed in its manifest. The manifest belonged to `vectors.json`, so a new, empty Postgres would have been skipped completely. Fixes: each store has its own manifest (`data/ingested-pgvector.json`), and before skipping a file, ingest checks with one local, filtered search that the store still has its chunks. A wiped table or Docker volume is now refilled (tested with `truncate vector_store`).
+  - **Testcontainers does not find Colima by itself** ("Could not find a valid Docker environment"). Set two variables for the command:
+    `DOCKER_HOST=unix://$HOME/.colima/default/docker.sock TESTCONTAINERS_DOCKER_SOCKET_OVERRIDE=/var/run/docker.sock ./mvnw test -Dgroups=docker`
+    (To make it permanent, put `docker.host=unix:///Users/<you>/.colima/default/docker.sock` in `~/.testcontainers.properties`.)
+  - The `docker compose` plugin is not installed with this Colima setup, so we use `docker run` and Testcontainers instead of a compose file.
+  - The port is published on `127.0.0.1` only, so other machines on your network cannot reach the database.
+  - `./mvnw test` skips the `docker` tag like `live` and `eval`, so the normal tests still need no Docker.
+- Quota: 4 Gemini requests (RAG and session checks). Embeddings and the Docker test use none.

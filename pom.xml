@@ -117,6 +117,17 @@
             <groupId>dev.langchain4j</groupId>
             <artifactId>langchain4j-document-parser-apache-pdfbox</artifactId>
         </dependency>
+        <!-- Profile "pgvector": vectors in PostgreSQL with the pgvector extension (needs Docker, e.g. Colima).
+             Off by default (spring.ai.vectorstore.type: simple). -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-vector-store-pgvector</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
 
         <!-- Phase 6: conversation memory (Session API) stored in an H2 file database -->
         <dependency>
@@ -176,6 +187,22 @@
             <artifactId>spring-boot-starter-webmvc-test</artifactId>
             <scope>test</scope>
         </dependency>
+        <!-- pgvector profile: a test that starts its own throwaway Postgres in Docker (tag "docker") -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-testcontainers</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-postgresql</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>testcontainers-junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>
@@ -202,7 +229,7 @@
     </build>
 
     <profiles>
-        <!-- When you pass -Dgroups=..., stop excluding live/eval so the chosen tag can run. -->
+        <!-- When you pass -Dgroups=..., stop excluding live/eval/docker so the chosen tag can run. -->
         <profile>
             <id>default-test-groups</id>
             <activation>
@@ -211,7 +238,7 @@
                 </property>
             </activation>
             <properties>
-                <excludedTestGroups>live,eval</excludedTestGroups>
+                <excludedTestGroups>live,eval,docker</excludedTestGroups>
             </properties>
         </profile>
         <profile>

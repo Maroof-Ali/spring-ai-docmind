@@ -1,0 +1,36 @@
+# Profile "pgvector": store the vectors (and the chat sessions) in PostgreSQL with the pgvector extension.
+#   1. Start the database once (Docker via Colima). The password is in .env (git-ignored):
+#        docker run -d --name docmind-pgvector -p 127.0.0.1:5432:5432 \
+#          -e POSTGRES_DB=docmind -e POSTGRES_USER=docmind \
+#          -e POSTGRES_PASSWORD="$(sed -n 's/^DOCMIND_DB_PASSWORD=//p' .env)" \
+#          -v docmind-pgdata:/var/lib/postgresql/data pgvector/pgvector:pg17
+#   2. ./mvnw spring-boot:run -Dspring-boot.run.profiles=pgvector
+#   3. POST /api/ingest once (a new store starts empty).
+# Without this profile, DocMind uses SimpleVectorStore and needs no Docker at all.
+spring:
+  config:
+    # Read DOCMIND_DB_PASSWORD from .env. A real environment variable with the same name wins.
+    import: optional:file:.env[.properties]
+  datasource:
+    url: jdbc:postgresql://localhost:5432/docmind
+    username: docmind
+    password: ${DOCMIND_DB_PASSWORD}
+  ai:
+    vectorstore:
+      type: pgvector
+      pgvector:
+        initialize-schema: true      # creates the vector extension, the table and the index on first start
+        dimensions: 384              # must match the embedding model (all-MiniLM-L6-v2)
+        distance-type: cosine-distance
+        index-type: hnsw             # approximate nearest-neighbour index: fast search on many rows
+        table-name: vector_store
+    # Phase 6 sessions move to the same Postgres (Spring AI ships a Postgres schema for them).
+    session:
+      repository:
+        jdbc:
+          initialize-schema: always
+
+docmind:
+  vector-store:
+    # Its own manifest: files ingested into vectors.json are not yet in Postgres.
+    manifest: data/ingested-pgvector.json
