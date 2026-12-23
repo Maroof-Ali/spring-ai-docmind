@@ -68,6 +68,24 @@
             <scope>runtime</scope>
         </dependency>
 
+        <!-- Phase 8: local embeddings (ONNX inside the JVM), vector store and document readers -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-model-transformers</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-vector-store</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-pdf-document-reader</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-markdown-document-reader</artifactId>
+        </dependency>
+
         <!-- Tests: JUnit 5, AssertJ, Mockito, MockMvc -->
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -81,6 +99,10 @@
             <plugin>
                 <groupId>org.springframework.boot</groupId>
                 <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <!-- ONNX Runtime (local embeddings) loads native code; Java 25 warns unless this is allowed -->
+                    <jvmArguments>--enable-native-access=ALL-UNNAMED</jvmArguments>
+                </configuration>
             </plugin>
             <!-- Tests tagged "live" or "eval" call the real Gemini API.
                  They are skipped by default. Run them with -Dgroups=live or -Dgroups=eval. -->
@@ -89,6 +111,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <configuration>
                     <excludedGroups>${excludedTestGroups}</excludedGroups>
+                    <argLine>--enable-native-access=ALL-UNNAMED</argLine>
                 </configuration>
             </plugin>
         </plugins>

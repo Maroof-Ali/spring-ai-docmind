@@ -158,3 +158,27 @@ One section per finished phase.
   - Gemini function calling needs API version `v1beta`, already set in `GeminiClientConfig`.
 - Learn: one question can cost several model calls (here 2 to 3). Each round re-sends the whole history plus the tool results.
 - Quota: about 9 Gemini requests, roughly 6,000 tokens.
+
+## Phase 8: Embeddings, vector store, ingestion
+- What it does: `POST /api/ingest` reads `docs-sample/` (Markdown, text, PDF), cuts it into chunks, turns each chunk into a vector with a **local** embedding model, and stores the vectors (saved to `data/vectors.json`). `GET /api/search?q=&k=5` returns the most similar chunks with a score.
+- Key classes: `ingest.IngestService`, `ingest.IngestController`, `config.VectorStoreConfig`; Spring AI `TransformersEmbeddingModel`, `SimpleVectorStore`, `TokenTextSplitter`, `PagePdfDocumentReader`, `MarkdownDocumentReader`, `TextReader`
+- How it works:
+  - **Embedding** = a list of numbers (here 384) that describes the *meaning* of a text. Texts with similar meaning get vectors that point in a similar direction. "Similarity" is the cosine of the angle (1 = same direction).
+  - `spring-ai-starter-model-transformers` runs `all-MiniLM-L6-v2` with ONNX Runtime **inside the JVM**: no API call, no quota, no install. The 87 MB model downloads once into `./.model-cache`.
+  - **Read -> split -> embed -> store:** the readers make `Document`s (one per PDF page / Markdown section); `TokenTextSplitter` (300 tokens, 50 overlap) cuts long ones; `vectorStore.add(...)` embeds and stores them. Every chunk gets metadata `source` (file name) and, for PDFs, `page`.
+  - **No duplicates:** each chunk id is `UUID(source + "#" + index)`, and `data/ingested.json` remembers each file's SHA-256 hash and chunk ids. Unchanged file -> skipped (second run: 34 ms, 0 chunks); changed -> old chunks deleted, new ones added; file removed -> its chunks deleted.
+  - `SimpleVectorStore` keeps everything in memory and compares the question with **every** chunk. Fine for hundreds or a few thousand chunks. A real vector database (pgvector, etc.) uses an index (HNSW) to stay fast with millions, and keeps data safe with many users.
+- Try it: `http/phase-08-ingest.http`. Real scores:
+  - "vacation days for employees" -> 0.581 "Full-time staff get 25 days of paid holiday..." (no shared key word: that is semantic search).
+  - "When is the shop closed?" -> 0.55 the opening-hours chunk.
+  - Unit test: cosine("How many vacation days...", "...25 days of paid holiday") = **0.667**, vs. an espresso sentence = **0.046**.
+- Chunk size and overlap:
+  - "price of a flat white" only scored **0.201** for the PDF, although the answer is there. The whole one-page PDF is a single chunk that mixes hours, prices and a loyalty card, so its vector is an "average" of all of them. Smaller, single-topic chunks score higher. Too small, and a chunk loses its context. Overlap keeps a sentence that is cut in two findable from both sides.
+  - Collapsing PDF layout spaces ("Acme     Coffee") made the text cleaner but did **not** change that score; the mixed topic was the real cause.
+- Gotchas:
+  - Switch names: the local model listens to `spring.ai.model.embedding` (on when unset), Gemini's embedding model to `spring.ai.model.embedding.text`. Our `embedding.text: none` turns only Gemini's off.
+  - ONNX Runtime loads native code. Java 25 warns ("restricted method ... System::load") unless `--enable-native-access=ALL-UNNAMED`; now set for `spring-boot:run` and for tests. When you run the jar yourself: `java --enable-native-access=ALL-UNNAMED -jar ...`. In IntelliJ, add it to the run configuration's VM options.
+  - The first ingest took 28 s: PDFBox builds a font cache once. After that, a full ingest takes about 0.5 s.
+  - `docs-sample/README.md` (folder rules) is skipped, so RAG never answers from it.
+  - Unit tests use `FakeEmbeddingModel` (bag of words, 64 numbers) so they run in milliseconds; `LocalEmbeddingTest` uses the real model.
+- Quota: 0 Gemini requests (embeddings are local).

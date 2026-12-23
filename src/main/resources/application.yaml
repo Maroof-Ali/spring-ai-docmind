@@ -21,6 +21,12 @@ spring:
     password: ""
 
   ai:
+    # Local embeddings (phase 8): all-MiniLM-L6-v2, 384 numbers per text, runs in the JVM, no API quota.
+    # The 90 MB model downloads once into ./.model-cache (git-ignored).
+    embedding:
+      transformer:
+        cache:
+          directory: ./.model-cache
     # Tool calling (phase 7): limits per user turn, so a confused model cannot call tools forever.
     tools:
       limits:
@@ -30,8 +36,9 @@ spring:
       repository:
         jdbc:
           initialize-schema: always   # create the session tables on startup if missing
-    # Which provider backs each model type. We only use chat for now,
-    # so the other Gemini models the starter can create are switched off.
+    # Which provider backs each model type. Chat = Gemini. The other Gemini models are switched off.
+    # Embeddings come from the local ONNX model (phase 8): its switch is "spring.ai.model.embedding",
+    # which is on when not set. "embedding.text: none" only switches off Gemini's embedding model.
     model:
       chat: google-genai
       embedding:
@@ -60,6 +67,11 @@ docmind:
   session:
     compact-after-turns: 20       # when a conversation has more than 20 turns...
     keep-last-turns: 10           # ...keep only the last 10 (older turns are dropped)
+  vector-store:
+    file: data/vectors.json       # where the in-memory vector store is saved (phase 8)
+  ingest:
+    chunk-size: 300               # tokens per chunk
+    chunk-overlap: 50             # tokens shared with the previous chunk, so a sentence cut in two is not lost
   gemini:
     timeout: 60s                  # per request; slower calls become a timeout (see config/GeminiClientConfig)
   retry:

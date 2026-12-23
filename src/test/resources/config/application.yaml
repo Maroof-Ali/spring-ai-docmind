@@ -4,3 +4,8 @@ spring:
   datasource:
     # In memory: tests never touch ./data and never clash with a running app holding the file lock.
     url: jdbc:h2:mem:docmind-test;DB_CLOSE_DELAY=-1
+
+docmind:
+  # Tests never touch the real vector store file.
+  vector-store:
+    file: target/test-vectors.json

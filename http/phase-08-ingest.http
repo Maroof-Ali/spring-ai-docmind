@@ -1,0 +1,11 @@
+### Phase 8: read docs-sample/ into the vector store (local embeddings, no Gemini quota). Safe to repeat.
+POST http://localhost:8091/api/ingest
+
+### Phase 8: semantic search: "vacation" finds the "holiday" chunk although the word differs
+GET http://localhost:8091/api/search?q=vacation days for employees&k=3
+
+### Phase 8: search the PDF
+GET http://localhost:8091/api/search?q=price of a flat white&k=2
+
+### Phase 8: only results above a similarity threshold
+GET http://localhost:8091/api/search?q=When is the shop closed?&k=5&threshold=0.5
