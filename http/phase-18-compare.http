@@ -1,0 +1,8 @@
+### Phase 18 has no endpoint: the comparison is a test suite.
+###   ./mvnw test -Dgroups=eval -Dtest=ModelComparisonTest
+### Only one part (fits the flash free quota of 20 a day):
+###   ./mvnw test -Dgroups=eval -Dtest=ModelComparisonTest -Dcompare.models=flash -Dcompare.runs=1 -Dcompare.rpm=4
+### Results: compare-results.csv and COMPARISON.md
+###
+### Quota left today, per model:
+GET http://localhost:8091/api/usage

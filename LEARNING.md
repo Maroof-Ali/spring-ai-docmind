@@ -445,3 +445,22 @@ One section per finished phase.
   - LangChain4j returns one source per chunk, so the same file can appear several times. We merge them per file.
   - The LangChain4j store is in memory only and is rebuilt on the first question after each start.
 - Quota: about 15 Gemini requests.
+
+## Phase 18: Model and framework comparison
+- What it does: `ModelComparisonTest` (tag `eval`) runs chat, structured output, tools and RAG on `gemini-3.5-flash-lite` and `gemini-3.8-flash`, through Spring AI and LangChain4j, 3 runs each. It writes `compare-results.csv` (model, framework, task, run, correct, time, calls, tokens, cost, models used, error). The findings are in `COMPARISON.md`.
+- Key classes: `eval.ComparisonRunner` (a framework-neutral interface with the 4 tasks), `eval.SpringAiRunner`, `lc4j.Lc4jRunner` (models built by hand for both Gemini models, plus a counting `ChatModelListener`), `lc4j.Lc4jDocTools` (the phase 7 file tools with LangChain4j's `@Tool`), `lc4j.Lc4jToolAssistant`; test `eval.ModelComparisonTest`, unit test `eval.ComparisonRulesTest`
+- How it works:
+  - Every task runs inside its own `ApiCallCounter` scope (phase 14), so time, calls, tokens and cost are measured the same way for both frameworks.
+  - "Models used" compares `/api/usage` counts before and after a task, so a Spring AI fallback from flash to lite shows up.
+  - The throttle runs at 12 per minute (the comparison sets this); LangChain4j's tool loop runs inside one throttle slot.
+  - Filters let you re-run one part: `-Dcompare.models=flash -Dcompare.frameworks=langchain4j -Dcompare.tasks=tools -Dcompare.runs=1 -Dcompare.rpm=4`. A filtered run writes `target/compare-results-partial.csv` and never overwrites the full file.
+- Try it: `./mvnw test -Dgroups=eval -Dtest=ModelComparisonTest` (about 70 requests; flash needs more than its free daily quota, see below).
+- Results: flash-lite **24/24 correct on both frameworks**, with nearly the same tokens. The big difference is tool calls: 1261 vs 693 input tokens, because our Spring AI agent offers 6 tools and the LangChain4j one 2. `gemini-3.8-flash`: only round 1 worked, then the free quota ran out. See `COMPARISON.md`.
+- Gotchas:
+  - **Gemini 3 "thought signatures":** LangChain4j tool calls failed with HTTP 400 "Function call is missing a thought_signature" until we set `returnThinking(true)` and `sendThinking(true)` on the Gemini model. Spring AI needed nothing.
+  - **Real free-tier limits for `gemini-3.8-flash` on this key: 5 per minute, 20 per day.** They come from Google's own 429 messages (metric `generate_content_free_tier_requests`). We put them into `docmind.free-tier` (the phase 14 placeholders were 10 and 250).
+  - Spring AI's Gemini errors are a plain `RuntimeException("Failed to generate content")`. The comparison resolves the real status with our `AiFailureResolver`.
+  - `ThrottleAdvisor.around(...)` no longer counts calls itself: one LangChain4j call can be several requests (a tool loop), so each caller counts its own (advisor, decision service, LangChain4j listener).
+  - Two lite runs failed once with fast, non-retried errors (most likely a per-minute 429, because LangChain4j's inner tool requests bypass the throttle). They passed on re-run; the CSV holds the clean re-run.
+- **Still to do (owner, on another day):** finish the flash half with `-Dcompare.models=flash -Dcompare.runs=1 -Dcompare.rpm=4` (about 12 requests, fits in 20 a day).
+- Quota: about 140 requests on lite and 22 on flash (which used up the flash daily quota).

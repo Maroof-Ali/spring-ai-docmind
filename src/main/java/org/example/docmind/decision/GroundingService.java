@@ -117,6 +117,7 @@ public class GroundingService {
         String requested = decisionModelName;
         DecisionResponse response = throttle.around(() -> {
             usage.request(requested);   // shows up in GET /api/usage like the chat models
+            ApiCallCounter.increment();
             return decisionModel.call(prompt);
         });
         String model = response.getMetadata() == null ? null : response.getMetadata().getModel();

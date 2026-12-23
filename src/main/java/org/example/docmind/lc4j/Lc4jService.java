@@ -79,8 +79,14 @@ public class Lc4jService {
 
     /** Wrap one LangChain4j call: throttle, usage counting, and turning Result into our Answer. */
     private <T, R> Answer<R> call(Supplier<Result<T>> work, Function<Result<T>, R> read) {
+        return call(model, work, read);
+    }
+
+    /** The same for any model name (phase 18 also uses the flash model). */
+    <T, R> Answer<R> call(String model, Supplier<Result<T>> work, Function<Result<T>, R> read) {
         Result<T> result = throttle.around(() -> {
             usage.request(model);
+            ApiCallCounter.increment();
             try {
                 return work.get();
             } catch (RuntimeException e) {
@@ -97,7 +103,7 @@ public class Lc4jService {
     }
 
     /** One entry per file, with its best score (LangChain4j returns one Content per chunk). */
-    private static List<RagAnswer.Source> bestPerFile(List<Content> contents) {
+    static List<RagAnswer.Source> bestPerFile(List<Content> contents) {
         var best = new java.util.LinkedHashMap<String, RagAnswer.Source>();
         for (Content c : contents) {
             var s = source(c);

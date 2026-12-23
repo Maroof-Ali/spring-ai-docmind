@@ -127,7 +127,8 @@ docmind:
   # at midnight Pacific time.
   free-tier:
     "[gemini-3.5-flash-lite]": { requests-per-minute: 15, requests-per-day: 1000 }
-    "[gemini-3.8-flash]":      { requests-per-minute: 10, requests-per-day: 250 }
+    # 3.8 Flash: measured 2026-12-23 from Google's own 429 errors on this key: 5 per minute, 20 per day.
+    "[gemini-3.8-flash]":      { requests-per-minute: 5, requests-per-day: 20 }
   # Phase 13: guardrails
   guard:
     # SafeGuardAdvisor: a request containing one of these is refused before the model is called.

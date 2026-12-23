@@ -64,6 +64,7 @@ public class ThrottleAdvisor implements CallAdvisor, StreamAdvisor {
     @Override
     public ChatClientResponse adviseCall(ChatClientRequest request, CallAdvisorChain chain) {
         acquire();
+        ApiCallCounter.increment();
         try {
             return chain.nextCall(request);
         } finally {
@@ -75,12 +76,16 @@ public class ThrottleAdvisor implements CallAdvisor, StreamAdvisor {
     public Flux<ChatClientResponse> adviseStream(ChatClientRequest request, StreamAdvisorChain chain) {
         return Flux.defer(() -> {
                     acquire();
+                    ApiCallCounter.increment();
                     return chain.nextStream(request).doFinally(signal -> concurrent.release());
                 })
                 .subscribeOn(Schedulers.boundedElastic());   // acquire() may block: never on a reactive thread
     }
 
-    /** Throttle a model call that does not go through ChatClient (phase 16: DecisionModel). */
+    /**
+     * Throttle a model call that does not go through ChatClient (phase 16: DecisionModel, phase 17: LangChain4j).
+     * It does not count the call: the caller does, because one "call" may be several requests (a tool loop).
+     */
     public <T> T around(java.util.function.Supplier<T> call) {
         acquire();
         try {
@@ -110,7 +115,6 @@ public class ThrottleAdvisor implements CallAdvisor, StreamAdvisor {
             Thread.currentThread().interrupt();
             throw new LocalRateLimitException("Interrupted while waiting for a free slot");
         }
-        ApiCallCounter.increment();
     }
 
     /** Take a place in the per-minute window, or return how long to wait for one. */
