@@ -146,6 +146,16 @@ docmind:
     max-attempts: 3               # per model; then flash falls back to lite
     first-delay: 1s               # 1s, then 2s
 
+# Phase 17: LangChain4j (package lc4j only). The starter creates its Gemini ChatModel only when
+# api-key and model-name are set. Same model and limits as the Spring AI side, for a fair comparison.
+langchain4j:
+  google-ai-gemini:
+    chat-model:
+      api-key: ${GEMINI_API_KEY:not-set}
+      model-name: gemini-3.5-flash-lite
+      max-output-tokens: 1024
+      timeout: 60s
+
 server:
   # 8080 is already used by another web server on the owner's Mac.
   port: 8091

@@ -1,0 +1,28 @@
+### Phase 17: the same three features with LangChain4j. Compare with phase-01 (chat), phase-04 (extract), phase-09 (rag).
+
+### Chat (AI Service with the same system message)
+GET http://localhost:8091/api/lc4j/chat?message=Name one coffee drink.
+
+### Spring AI, for comparison
+GET http://localhost:8091/api/chat?message=Name one coffee drink.
+
+### Structured output into the same DocSummary record
+POST http://localhost:8091/api/lc4j/summary
+Content-Type: application/json
+
+{"text": "Acme Coffee is open Monday to Friday 7:00-18:00. Full-time staff get 25 days of paid holiday per year. Espresso uses 18 grams of coffee and takes 25 to 30 seconds. The first aid kit is under the till."}
+
+### Load docs-sample/ into LangChain4j's in-memory store (also happens on the first question)
+POST http://localhost:8091/api/lc4j/ingest
+
+### RAG with LangChain4j
+POST http://localhost:8091/api/lc4j/ask
+Content-Type: application/json
+
+{"question": "How many days of paid holiday do full-time staff get?"}
+
+### Nothing matches -> "I could not find this in your documents." without a model call
+POST http://localhost:8091/api/lc4j/ask
+Content-Type: application/json
+
+{"question": "Who won the football world cup in 2014?"}

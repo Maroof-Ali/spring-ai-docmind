@@ -402,3 +402,46 @@ One section per finished phase.
   - The API reports input tokens (525 for one check) but 0 output tokens: it returns probabilities, not text. Google's pricing page has no paid price for it yet, so `X-Cost-USD` is 0 for these calls.
   - Its free-tier limits are separate from the chat models'. Check them in AI Studio.
 - Quota: about 10 decision calls and 2 chat calls.
+
+## Phase 17: LangChain4j comparison
+- What it does: the same three features built a second time with LangChain4j 1.25 "AI Services": chat (`GET /api/lc4j/chat`), structured output into the same `DocSummary` record (`POST /api/lc4j/summary`), and RAG with LangChain4j's in-memory embedding store (`POST /api/lc4j/ask`, `POST /api/lc4j/ingest`). Same Gemini model, same system message, same RAG rules, same throttle and usage counting.
+- Key classes: `lc4j.Lc4jAssistant`, `Lc4jExtractor`, `Lc4jDocAssistant` (interfaces only), `Lc4jConfig` (all LangChain4j beans), `Lc4jIngest`, `Lc4jService`, `Lc4jController`, `Lc4jExceptionHandler`; LangChain4j `AiServices`, `Result<T>`, `@SystemMessage`, `@UserMessage`, `@V`, `EmbeddingStoreContentRetriever`, `DefaultRetrievalAugmentor`, `DefaultContentInjector`, `InMemoryEmbeddingStore`, `AllMiniLmL6V2EmbeddingModel`, `DocumentSplitters`, `FileSystemDocumentLoader`
+- Dependencies (checked on Maven Central 2026-12-23): `langchain4j-bom` 1.25.0, `langchain4j`, `langchain4j-google-ai-gemini-spring-boot4-starter` (1.25.0-beta35; built on Boot 4.2.0. The older `-spring-boot-starter` names are for Boot 3.5), `langchain4j-embeddings-all-minilm-l6-v2` (model inside the jar, no download), `langchain4j-document-parser-apache-pdfbox`.
+- How it works:
+  - **AI Services:** you write an interface with annotations, and `AiServices.builder(MyInterface.class).chatModel(model).build()` creates the code behind it. The method's return type decides the output: `String`, a record, or `Result<T>` (value plus token usage plus RAG sources).
+  - **No bean clash:** the starter's `dev.langchain4j...ChatModel` is a different Java type from Spring AI's `ChatModel`, so both live in one app. All our LangChain4j beans are named `lc4j...` and live only in `Lc4jConfig`.
+  - **RAG:** a `DefaultRetrievalAugmentor` with an `EmbeddingStoreContentRetriever` (top 4) and a `DefaultContentInjector` whose template has the same rules as `rag-qa.st`, in LangChain4j's `{{name}}` syntax. As in Spring AI v1, a local search runs first; if nothing matches, no model call is made.
+  - **Our own safety code** (throttle, PII masking, injection quarantine, usage counting) is plain Java, so the LangChain4j side reuses it. LangChain4j calls do not pass through Spring AI advisors, so `Lc4jService` calls it by hand.
+- Try it: `http/phase-17-lc4j.http`. Real results (same model `gemini-3.5-flash-lite`):
+
+  | Task | Spring AI | LangChain4j |
+  | --- | --- | --- |
+  | chat "Name one coffee drink." | 70 in / 3 out tokens | 70 in / 3 out ("Latte.") |
+  | summary of the handbook | 4 key points (rule says 3-5), 603 tokens | prompt-only JSON: 7 key points; JSON schema mode: 6; + rules in prompt: 5, 605 tokens |
+  | RAG "holiday days" | 25 days, cosine 0.52 | 25 days, score 0.904, 320 / 15 tokens |
+  | RAG "Saturday / Sunday hours" | correct | correct |
+  | RAG off-topic | not found, 0 calls | not found, 0 calls |
+  | ingest docs-sample | 28 s first time (model download), then skipped | 0.8 s (model in the jar), every start |
+
+- Comparison:
+
+  | | Spring AI 2.1 | LangChain4j 1.25 |
+  | --- | --- | --- |
+  | Lines of code (non-blank, no imports or comments) | chat 40 + shared `ResilientChat` 54; extract 50; RAG 148 + ingest 157 | chat 4; extract 13; RAG 54 (incl. ingest); config 70 + service 74 + errors 30 |
+  | Why the numbers differ | our Spring AI code also does sessions, two RAG versions, source filters, a re-ingest manifest, page numbers | fewer features; the interfaces themselves are tiny |
+  | Style | fluent `ChatClient` calls + advisors (a chain around every call) | interfaces + annotations ("declarative"), the framework writes the class |
+  | Cross-cutting rules (retry, throttle, guards, usage) | advisors: written once, apply to every call | no advisor chain: wrap calls by hand, or use `ChatModelListener` (observe only) |
+  | Structured output | `entity(Record.class)`, Jackson annotations, validation advisor with retry | return type `Record`; reads only its own `@Description`; JSON schema mode must be switched on |
+  | Spring integration | first-class: properties, Actuator metrics, observations, the Session API | Boot 4 starters are beta; few properties (no retry or JSON-mode settings) |
+  | Errors | `TransientAiException` / `NonTransientAiException` | `RateLimitException`, `AuthenticationException`, `RetriableException`, ... (clearer names) |
+  | Docs | reference docs per version; 2.x changed a lot, many blog posts are 1.x | good tutorials and examples; starter docs are thin |
+  | Better at | production plumbing: advisors, observability, memory, MCP, evaluators, decision models | getting a feature working with very little code; RAG building blocks all in one library |
+
+- Gotchas:
+  - **Version clash:** Spring AI and LangChain4j both bring ONNX Runtime (1.21.1 vs 1.23.2), DJL (0.36 vs 0.40) and PDFBox (3.0.7 vs 3.0.8). Only one ONNX native library can load per JVM. We pin the newer versions in `<dependencyManagement>`; `LocalEmbeddingTest` (Spring AI) and `Lc4jEmbeddingTest` both pass.
+  - **The starter does not switch on Gemini's JSON mode.** AiServices then adds "You must answer strictly in the following JSON format" to the prompt and sends `responseMimeType: text/plain`. We build a second model by hand with `supportedCapabilities(RESPONSE_FORMAT_JSON_SCHEMA)` for the extractor. Seen in the request log.
+  - **Descriptions are ignored:** the schema LangChain4j sent had the field names and the enum, but not our `@JsonPropertyDescription` texts. It reads only `dev.langchain4j.model.output.structured.Description`. We cannot put that on the shared record (only `lc4j/` may import LangChain4j), so the rules are in the prompt.
+  - **Scores are not comparable:** LangChain4j's score is `(cosine + 1) / 2`. Our Spring AI threshold 0.4 (cosine) is about 0.7 in LangChain4j (`docmind.lc4j.min-score`).
+  - LangChain4j returns one source per chunk, so the same file can appear several times. We merge them per file.
+  - The LangChain4j store is in memory only and is rebuilt on the first question after each start.
+- Quota: about 15 Gemini requests.
