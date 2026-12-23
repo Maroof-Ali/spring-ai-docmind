@@ -4,6 +4,8 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.ai.chat.client.ContentFilteredException;
+import org.springframework.ai.chat.client.GuardrailRefusalException;
 import org.springframework.ai.retry.NonTransientAiException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,6 +18,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
+import tools.jackson.core.JacksonException;
 
 import java.util.stream.Collectors;
 
@@ -102,9 +105,32 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_GATEWAY, "The AI model could not handle the request.", req);
     }
 
+    // 422: the model refused (guardrail) or a safety filter stopped the answer
+    @ExceptionHandler(GuardrailRefusalException.class)
+    public ResponseEntity<ApiError> refused(GuardrailRefusalException ex, HttpServletRequest req) {
+        log.warn("Model refused on {}: {}", req.getRequestURI(), ex.getRefusal());
+        return build(HttpStatus.UNPROCESSABLE_CONTENT, "The model refused to answer this request.", req);
+    }
+
+    @ExceptionHandler(ContentFilteredException.class)
+    public ResponseEntity<ApiError> filtered(ContentFilteredException ex, HttpServletRequest req) {
+        log.warn("Answer stopped by a safety filter on {} (finish reason {})", req.getRequestURI(), ex.getFinishReason());
+        return build(HttpStatus.UNPROCESSABLE_CONTENT, "The answer was stopped by a safety filter.", req);
+    }
+
+    @ExceptionHandler(ModelRefusedException.class)
+    public ResponseEntity<ApiError> modelRefused(ModelRefusedException ex, HttpServletRequest req) {
+        return build(HttpStatus.UNPROCESSABLE_CONTENT, ex.getMessage(), req);
+    }
+
     // Anything else: first ask the provider translators (e.g. Gemini SDK errors), else 500.
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ApiError> unexpected(Exception ex, HttpServletRequest req) {
+        // 502: the model answered, but not with JSON that fits our record (parse failure)
+        if (hasCause(ex, JacksonException.class)) {
+            log.warn("Could not read the model's JSON on {}: {}", req.getRequestURI(), rootMessage(ex));
+            return build(HttpStatus.BAD_GATEWAY, "The model did not return valid structured data. Try again.", req);
+        }
         var failure = aiFailures.resolve(ex);
         if (failure.isPresent()) {
             log.warn("AI call failed on {}: {} -> {}", req.getRequestURI(), rootMessage(ex), failure.get().status());
@@ -112,6 +138,15 @@ public class GlobalExceptionHandler {
         }
         log.error("Unexpected error on {} {}", req.getMethod(), req.getRequestURI(), ex);
         return build(HttpStatus.INTERNAL_SERVER_ERROR, "Something went wrong. Check the server log.", req);
+    }
+
+    private static boolean hasCause(Throwable ex, Class<? extends Throwable> type) {
+        for (Throwable t = ex; t != null; t = t.getCause() == t ? null : t.getCause()) {
+            if (type.isInstance(t)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String rootMessage(Throwable ex) {

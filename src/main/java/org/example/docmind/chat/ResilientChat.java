@@ -14,6 +14,7 @@ import reactor.util.retry.Retry;
 
 import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Function;
 import java.util.function.UnaryOperator;
 
 /**
@@ -49,20 +50,39 @@ public class ResilientChat {
         this.properties = properties;
     }
 
+    /** Any kind of answer (text, a record, a list...) and the model that produced it. */
+    public record Answer<T>(T value, String model) {
+    }
+
     /**
+     * Text answer.
+     *
      * @param choice      LITE or FLASH
      * @param temperature null to keep the model's default
      * @param prompt      adds the messages, e.g. {@code p -> p.user("Hi")}
      */
     public Result send(ModelChoice choice, Double temperature, UnaryOperator<ChatClient.ChatClientRequestSpec> prompt) {
+        Answer<String> answer = call(choice, temperature, prompt, ChatClient.CallResponseSpec::content);
+        return new Result(answer.value(), answer.model());
+    }
+
+    /**
+     * Any answer type, with the same retry and fallback rules.
+     *
+     * @param read turns the response into the value you want, e.g.
+     *             {@code r -> r.entity(DocSummary.class)} or {@code ChatClient.CallResponseSpec::content}
+     */
+    public <T> Answer<T> call(ModelChoice choice, Double temperature,
+                              UnaryOperator<ChatClient.ChatClientRequestSpec> prompt,
+                              Function<ChatClient.CallResponseSpec, T> read) {
         String model = choice.modelName(properties.models());
         try {
-            return new Result(callWithRetry(model, temperature, prompt), model);
+            return new Answer<>(callWithRetry(model, temperature, prompt, read), model);
         } catch (RuntimeException ex) {
             if (choice == ModelChoice.FLASH && aiFailures.isTemporary(ex)) {
                 String lite = properties.models().lite();
                 log.warn("{} is still busy after {} tries, fell back to {}", model, properties.retry().maxAttempts(), lite);
-                return new Result(callWithRetry(lite, temperature, prompt), lite);
+                return new Answer<>(callWithRetry(lite, temperature, prompt, read), lite);
             }
             throw ex;
         }
@@ -103,7 +123,9 @@ public class ResilientChat {
                 .onBackpressureBuffer();
     }
 
-    private String callWithRetry(String model, Double temperature, UnaryOperator<ChatClient.ChatClientRequestSpec> prompt) {
+    private <T> T callWithRetry(String model, Double temperature,
+                                UnaryOperator<ChatClient.ChatClientRequestSpec> prompt,
+                                Function<ChatClient.CallResponseSpec, T> read) {
         int maxAttempts = Math.max(1, properties.retry().maxAttempts());
         Duration delay = properties.retry().firstDelay();
 
@@ -112,10 +134,9 @@ public class ResilientChat {
                 // Request options: only what we set here changes; everything else
                 // (e.g. max-output-tokens from application.yaml) keeps the default.
                 var options = ChatOptions.builder().model(model).temperature(temperature);
-                return prompt.apply(chatClient.prompt())
+                return read.apply(prompt.apply(chatClient.prompt())
                         .options(options)
-                        .call()
-                        .content();
+                        .call());
             } catch (RuntimeException ex) {
                 if (attempt >= maxAttempts || !aiFailures.isTemporary(ex)) {
                     throw ex;

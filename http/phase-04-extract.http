@@ -1,0 +1,17 @@
+### Phase 4: summary as a Java record (DocSummary). 1 request (up to 4 if the JSON must be fixed).
+POST http://localhost:8091/api/extract/summary
+Content-Type: application/json
+
+{"text": "# Acme Coffee Staff Handbook\n\n## Opening hours\nAcme Coffee is open Monday to Friday from 7:00 to 18:00.\n\n## Holidays\nFull-time staff get 25 days of paid holiday per year.\n\n## Safety\nFire exits must never be blocked."}
+
+### Phase 4: list variant: one DocSummary per section (ParameterizedTypeReference)
+POST http://localhost:8091/api/extract/sections
+Content-Type: application/json
+
+{"text": "## Opening hours\nOpen Monday to Friday from 7:00 to 18:00.\n\n## Holidays\nFull-time staff get 25 days of paid holiday per year."}
+
+### Phase 4: empty text -> 400, no API call
+POST http://localhost:8091/api/extract/summary
+Content-Type: application/json
+
+{"text": ""}

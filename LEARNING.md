@@ -80,3 +80,23 @@ One section per finished phase.
   - `spring.mvc.async.request-timeout: 90s` so Spring MVC does not close a long stream before Gemini's own 60s timeout.
   - The startup warning "Cannot enhance @Configuration bean 'geminiClientConfig'" is fixed with `@Configuration(proxyBeanMethods = false)` (the class calls no other `@Bean` methods, so no proxy is needed).
 - Quota: about 12 Gemini requests (2 live tests, 3 timing runs, 4 debugging runs, 2 SDK comparison runs, 1 spare), roughly 8,000 tokens.
+
+## Phase 4: Structured output
+- What it does: `POST /api/extract/summary {text}` returns a `DocSummary` record (title, topics, keyPoints, difficulty) instead of free text. `POST /api/extract/sections` returns a `List<DocSummary>`, one per section.
+- Key classes: `extract.DocSummary`, `extract.Level`, `extract.ExtractService`, `extract.ExtractController`; `chat.ResilientChat.call(...)` (now works for any answer type)
+- How it works:
+  - `.call().entity(DocSummary.class)` makes Spring AI build a **JSON schema** from the record, add it to the request, and turn the JSON answer back into the record with Jackson (`BeanOutputConverter`).
+  - `entity(Type, spec -> spec.useProviderStructuredOutput().validateSchema())`:
+    - `useProviderStructuredOutput()` sends the schema to **Gemini's JSON mode** (response MIME type `application/json` + response schema). Gemini then *must* answer with JSON that fits. It works because `GoogleGenAiChatOptions` implements the neutral `StructuredOutputChatOptions`, so our code needs no Gemini class.
+    - `validateSchema()` adds the `StructuredOutputValidationAdvisor`: it checks the JSON against the schema, and if it does not fit, sends the error back to the model and asks again.
+  - `@JsonPropertyDescription("...")` on record fields goes into the schema, so it guides the model ("at most 10 words"). An enum (`Level`) becomes a fixed list of allowed values.
+  - **List of records:** Java forgets generic types at runtime (`List<DocSummary>` is just `List`), so pass `new ParameterizedTypeReference<List<DocSummary>>() { }`.
+  - `responseEntity(...)` returns both the record and the raw `ChatResponse`, so you can read the model name and token usage too (`totalTokens` in the summary response).
+  - Temperature 0.0 for extraction: we want facts, not creativity.
+- Try it: `http/phase-04-extract.http`. Real result for the sample handbook: title "Acme Coffee Staff Handbook", 6 topics, 4 key points copied from the text, difficulty BEGINNER, 604 tokens. Sections: all 6 headings, in order.
+- Gotchas:
+  - When the JSON never fits, the validation advisor tries **4 times** in total (first try + 3 repeats), then the app returns a clean 502 "The model did not return valid structured data". Worst case, 4 requests of quota for one call.
+  - A safety-filter stop does not throw: Spring AI returns `null` as the entity. `ExtractService` turns that into a 422. A guardrail refusal throws `GuardrailRefusalException` (a `ContentFilteredException`), also mapped to 422.
+  - Parse failures are a Jackson 3 `tools.jackson.core.JacksonException` somewhere in the cause chain (Boot 4 uses Jackson 3; the annotations like `@JsonPropertyDescription` still live in `com.fasterxml.jackson.annotation`).
+  - In a unit test, the mocked `ChatModel` must return options that implement `StructuredOutputChatOptions`, or the provider JSON mode has nowhere to put the schema.
+- Quota: 3 Gemini requests (1 live test, 2 manual), about 1,800 tokens.

@@ -20,9 +20,9 @@ import java.time.Duration;
  */
 @TestConfiguration
 @Import({GlobalExceptionHandler.class, AiFailureResolver.class, GeminiErrorTranslator.class, ResilientChat.class})
-class ChatTestConfig {
+public class ChatTestConfig {
 
-    static final ModelProperties PROPERTIES = new ModelProperties(
+    public static final ModelProperties PROPERTIES = new ModelProperties(
             new ModelProperties.Models("gemini-3.5-flash-lite", "gemini-3.8-flash"),
             new ModelProperties.Retry(3, Duration.ZERO));
 
