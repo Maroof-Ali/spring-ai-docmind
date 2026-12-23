@@ -6,6 +6,8 @@ import org.example.docmind.chat.ThrottleAdvisor;
 import org.example.docmind.common.BadRequestException;
 import org.example.docmind.config.ModelProperties;
 import org.example.docmind.guard.GuardAdvisors;
+import org.example.docmind.observe.UsageAdvisor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.ai.chat.client.AdvisorParams;
@@ -73,12 +75,13 @@ public class ToolAgent {
     private final RetryAdvisor retryAdvisor;
     private final ThrottleAdvisor throttleAdvisor;
     private final GuardAdvisors guards;
+    private final ObjectProvider<UsageAdvisor> usage;
     private final ModelProperties properties;
     private final List<ToolCallback> tools;
     private final Map<String, Pending> pending = new ConcurrentHashMap<>();
 
     public ToolAgent(ChatModel chatModel, ToolCallingManager toolCallingManager, RetryAdvisor retryAdvisor,
-                     ThrottleAdvisor throttleAdvisor, GuardAdvisors guards,
+                     ThrottleAdvisor throttleAdvisor, GuardAdvisors guards, ObjectProvider<UsageAdvisor> usage,
                      ModelProperties properties, DateTimeTools dateTimeTools, FileTools fileTools, NoteTools noteTools) {
         // A plain ChatClient (no default system message): the loop sends the full message list itself.
         this.chatClient = ChatClient.builder(chatModel).build();
@@ -86,6 +89,7 @@ public class ToolAgent {
         this.retryAdvisor = retryAdvisor;
         this.throttleAdvisor = throttleAdvisor;
         this.guards = guards;
+        this.usage = usage;
         this.properties = properties;
         // @Tool methods -> ToolCallbacks (name, description, JSON schema of the arguments), each wrapped for logging
         this.tools = Arrays.stream(ToolCallbacks.from(dateTimeTools, fileTools, noteTools))
@@ -163,6 +167,7 @@ public class ToolAgent {
                 .advisors(AdvisorParams.toolCallingAdvisorAutoRegister(false))   // do not run tools automatically
                 .advisors(guards.list())
                 .advisors(retryAdvisor, throttleAdvisor)
+                .advisors(usage.stream().<org.springframework.ai.chat.client.advisor.api.Advisor>map(a -> a).toList())
                 .call()
                 .chatResponse();
     }

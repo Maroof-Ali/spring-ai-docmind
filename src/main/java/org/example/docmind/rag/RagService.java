@@ -3,6 +3,8 @@ package org.example.docmind.rag;
 import org.example.docmind.chat.ModelChoice;
 import org.example.docmind.chat.ResilientChat;
 import org.example.docmind.chat.ThrottleAdvisor;
+import org.example.docmind.observe.UsageAdvisor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.example.docmind.common.BadRequestException;
 import org.example.docmind.ingest.IngestService;
 import org.example.docmind.session.ConversationMemory;
@@ -65,6 +67,7 @@ public class RagService {
 
     public RagService(ResilientChat chat, VectorStore vectorStore, DocsFolder docs, ConversationMemory memory,
                       ChatClient.Builder chatClientBuilder, ThrottleAdvisor throttleAdvisor,
+                      ObjectProvider<UsageAdvisor> usage,
                       @Value("classpath:prompts/rag-qa.st") Resource qaPrompt,
                       @Value("classpath:prompts/rag-context.st") Resource contextPrompt,
                       @Value("${docmind.rag.top-k:4}") int topK,
@@ -77,6 +80,7 @@ public class RagService {
         // Temperature 0: we want the same rewrite for the same question.
         this.helperClient = chatClientBuilder.defaultOptions(ChatOptions.builder().temperature(0.0))
                 .defaultAdvisors(throttleAdvisor);
+        usage.ifAvailable(this.helperClient::defaultAdvisors);
         this.qaTemplate = new PromptTemplate(qaPrompt);
         this.contextTemplate = new PromptTemplate(contextPrompt);
         this.topK = topK;

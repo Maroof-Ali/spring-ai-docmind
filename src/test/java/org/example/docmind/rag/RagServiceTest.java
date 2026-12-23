@@ -74,6 +74,7 @@ class RagServiceTest {
         var throttle = new ThrottleAdvisor(2, 1000, java.time.Duration.ofSeconds(5));
         rag = new RagService(new ResilientChat(chatClient, retry, throttle, ChatTestConfig.PROPERTIES), store,
                 new DocsFolder(docs.toString()), memory, ChatClient.builder(chatModel), throttle,
+                new org.springframework.beans.factory.support.StaticListableBeanFactory().getBeanProvider(org.example.docmind.observe.UsageAdvisor.class),
                 new ClassPathResource("prompts/rag-qa.st"), new ClassPathResource("prompts/rag-context.st"), 4, 0.3);
     }
 

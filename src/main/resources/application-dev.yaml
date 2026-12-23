@@ -1,0 +1,6 @@
+# Phase 14: profile "dev": log every prompt and answer with SimpleLoggerAdvisor.
+#   ./mvnw spring-boot:run -Dspring-boot.run.profiles=dev
+# Never use this with private data: the full prompt text goes into the log.
+logging:
+  level:
+    org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor: DEBUG

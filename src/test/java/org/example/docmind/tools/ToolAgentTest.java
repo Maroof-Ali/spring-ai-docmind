@@ -54,7 +54,7 @@ class ToolAgentTest {
                 .toolCallConfirmationPolicy(ToolCallConfirmationPolicy.fromToolMetadata())
                 .build();
         var retry = new RetryAdvisor(new AiFailureResolver(List.of(new GeminiErrorTranslator())), ChatTestConfig.PROPERTIES);
-        agent = new ToolAgent(chatModel, manager, retry, new org.example.docmind.chat.ThrottleAdvisor(2, 1000, java.time.Duration.ofSeconds(5)), org.example.docmind.guard.GuardAdvisors.none(), ChatTestConfig.PROPERTIES,
+        agent = new ToolAgent(chatModel, manager, retry, new org.example.docmind.chat.ThrottleAdvisor(2, 1000, java.time.Duration.ofSeconds(5)), org.example.docmind.guard.GuardAdvisors.none(), new org.springframework.beans.factory.support.StaticListableBeanFactory().getBeanProvider(org.example.docmind.observe.UsageAdvisor.class), ChatTestConfig.PROPERTIES,
                 new DateTimeTools(), new FileTools(new DocsFolder(docs.toString())), new NoteTools(notes.toString()));
     }
 

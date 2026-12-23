@@ -1,0 +1,20 @@
+### Phase 14: look at the response headers X-Model-Calls, X-Tokens-In, X-Tokens-Out, X-Cost-USD, X-Duration-Ms
+GET http://localhost:8091/api/chat?message=Name one coffee drink.
+
+### A RAG v2 answer: 2 model calls (rewrite + answer), more input tokens (the chunks)
+POST http://localhost:8091/api/ask/v2
+Content-Type: application/json
+
+{"question": "How many holiday days do full-time staff get?"}
+
+### Totals since startup, cost (actual $0 / paid-tier estimate / Claude Haiku comparison), quota use today
+GET http://localhost:8091/api/usage
+
+### Spring AI's own metrics (Micrometer)
+GET http://localhost:8091/actuator/metrics/gen_ai.client.token.usage
+
+### Only output tokens
+GET http://localhost:8091/actuator/metrics/gen_ai.client.token.usage?tag=gen_ai.token.type:output
+
+### Time per model call
+GET http://localhost:8091/actuator/metrics/gen_ai.client.operation

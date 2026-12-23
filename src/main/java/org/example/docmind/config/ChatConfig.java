@@ -1,6 +1,8 @@
 package org.example.docmind.config;
 
 import org.springframework.ai.chat.client.ChatClient;
+import org.springframework.ai.chat.client.advisor.SimpleLoggerAdvisor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
@@ -15,14 +17,16 @@ import org.springframework.core.io.Resource;
  * Here we add the default system message that every request gets.
  */
 @Configuration
-@EnableConfigurationProperties(ModelProperties.class)
+@EnableConfigurationProperties({ModelProperties.class, org.example.docmind.observe.PricingProperties.class})
 public class ChatConfig {
 
     @Bean
     ChatClient chatClient(ChatClient.Builder builder,
-                          @Value("classpath:prompts/system.st") Resource systemPrompt) {
-        return builder
-                .defaultSystem(systemPrompt)
-                .build();
+                          @Value("classpath:prompts/system.st") Resource systemPrompt,
+                          ObjectProvider<SimpleLoggerAdvisor> devLogger) {
+        builder.defaultSystem(systemPrompt);
+        // Phase 14: only in profile "dev" (see observe/DevLoggingConfig)
+        devLogger.ifAvailable(builder::defaultAdvisors);
+        return builder.build();
     }
 }

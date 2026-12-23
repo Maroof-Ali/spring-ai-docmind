@@ -318,3 +318,32 @@ One section per finished phase.
   - The PDF and Markdown chunk text is masked only on its way to the model. The vector store on disk still has the original text.
   - Changing the guard rules changes the ingest fingerprint, so all files are re-ingested once.
 - Quota: about 12 Gemini requests.
+
+## Phase 14: Observability and cost
+- What it does: every AI response tells you what it used (`X-Model-Calls`, `X-Tokens-In`, `X-Tokens-Out`, `X-Cost-USD`, `X-Cost-Actual-USD`, `X-Duration-Ms`). `GET /api/usage` shows totals since startup, the cost (actual $0, the paid-tier estimate, and Claude Haiku 5.5 for comparison) and quota use per model against the free limits. Spring AI's metrics are at `/actuator/metrics/gen_ai.client.*`.
+- Key classes: `observe.UsageAdvisor`, `UsageTracker`, `CostCalculator`, `PricingProperties`, `UsageFilter`, `UsageHeadersAdvice`, `UsageController`, `DevLoggingConfig`; `common.ApiCallCounter` now also adds up tokens and cost
+- How it works:
+  - **`UsageAdvisor`** sits right before the model (after retry and throttle), so it sees every *real* call, retries too. It counts a request first (failed requests use quota as well), then reads `chatResponse.getMetadata().getUsage()` (prompt and completion tokens).
+  - **Per request:** `UsageFilter` opens a scope (the `ScopedValue` from phase 10) for every `/api/` request. Workflow scopes are nested inside it and pass their numbers up. `UsageHeadersAdvice` (a `ResponseBodyAdvice`) writes the headers just before the body; after that, headers can no longer be added.
+  - **Cost:** `docmind.pricing` in `application.yaml` holds USD per 1M tokens. Checked 2026-12-23: Gemini 3.5 Flash-Lite $0.30 / $2.50 (taken from a summary of the pricing page, please double-check), Gemini 3.8 Flash $0.75 / $3.75 (rises to $1.50 / $7.50 on 2027-01-01), Claude Haiku 5.5 $0.10 / $0.50 (prompts up to 100k tokens). On the free tier you pay $0, so both are shown.
+  - **Quota:** `docmind.free-tier` holds requests per minute and per day per model. Google shows the real numbers only in AI Studio, so the values are **placeholders: replace them with yours** from aistudio.google.com/rate-limit. "Today" uses Pacific time, because the daily limit resets at midnight Pacific.
+  - **Spring AI metrics** come for free with Actuator + Micrometer: `gen_ai.client.operation` (time per call, tags model and operation) and `gen_ai.client.token.usage` (tokens, tag `gen_ai.token.type` = input / output / total).
+  - **Logging:** prompt and answer text is never logged by default (`spring.ai.chat.observations.log-prompt: false`, etc.). Profile `dev` adds `SimpleLoggerAdvisor`, which logs the full request and response at DEBUG (`-Dspring-boot.run.profiles=dev`).
+- Try it: `http/phase-14-observe.http`. Real numbers:
+
+  | Request | Calls | Tokens in / out | Paid-tier cost | Time |
+  | --- | --- | --- | --- | --- |
+  | chat "Name one coffee drink." | 1 | 70 / 3 | $0.000028 | 4.9 s |
+  | RAG v2 holiday question | 2 | 299 / 22 | $0.000145 | 1.6 s |
+  | chain workflow (handbook) | 4 (1 retry) | 798 / 637 | $0.001832 | 7.2 s |
+  | chat with `model=flash` | 2 (1 retry) | 67 / 8 | $0.000080 | 73 s |
+
+  After those 9 requests: 1,234 tokens in, 670 out. Paid-tier cost $0.0021, the same on Claude Haiku $0.0005, actual $0.
+- What grows cost (learn): the system message is sent with *every* call (about 60 tokens on a 3-word question). RAG multiplies input tokens with the pasted chunks, memory with the history, tools and workflows with extra calls. Output tokens cost 5 to 8 times more than input tokens here, so long answers are expensive.
+- Gotchas:
+  - Retries are real requests: the flash call waited 60 s (timeout), was retried and then answered. 2 requests, 73 s. That is why `failedRequests` exists.
+  - Spring AI's token metric also counts the local ONNX embeddings (`gen_ai.system=onnx`) and has a `total` type, so its overall count is bigger than ours. Filter by tag; output tokens matched exactly (670 = 670).
+  - Streaming responses do not get the headers (they are sent before the first chunk); their tokens still count in `/api/usage`.
+  - Claude and Gemini use different tokenizers: the "same tokens on Claude" figure is an estimate.
+  - Everything is in memory and starts at 0 after a restart. Google's own counters do not.
+- Quota: about 12 Gemini requests.

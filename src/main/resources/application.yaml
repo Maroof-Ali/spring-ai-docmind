@@ -46,6 +46,16 @@ spring:
               url: http://localhost:8095
               endpoint: /mcp
               protocol: MODERN
+    # Phase 14: Spring AI's own observations (metrics gen_ai.client.*). Never log prompt or answer
+    # text by default: it can contain personal data. Profile "dev" turns on SimpleLoggerAdvisor instead.
+    chat:
+      observations:
+        log-prompt: false
+        log-completion: false
+      client:
+        observations:
+          log-prompt: false
+          log-completion: false
     # Tool calling (phase 7): limits per user turn, so a confused model cannot call tools forever.
     tools:
       limits:
@@ -98,6 +108,20 @@ docmind:
   mcp-client:
     allowed-tools: checkStock, nextDeliveries
     max-result-chars: 4000
+  # Phase 14: paid-tier prices in USD per 1 million tokens (input, output). On the free tier we pay $0;
+  # these show what the same usage would cost on the paid tier. Checked 2026-12-23:
+  # Gemini: aistudio.google.com/docs/pricing (3.8 Flash rises to 1.50 / 7.50 on 2027-01-01).
+  # Claude: platform.claude.com/docs/en/models/haiku-5-5/overview (prompts up to 100k tokens).
+  pricing:
+    "[gemini-3.5-flash-lite]": { input-per-million: 0.30, output-per-million: 2.50 }
+    "[gemini-3.8-flash]":      { input-per-million: 0.75, output-per-million: 3.75 }
+    "[claude-haiku-5-5]":      { input-per-million: 0.10, output-per-million: 0.50 }
+  # Free-tier limits per model. Google shows them only in AI Studio (aistudio.google.com/rate-limit):
+  # these are PLACEHOLDERS, replace them with the numbers shown for your key. The daily count resets
+  # at midnight Pacific time.
+  free-tier:
+    "[gemini-3.5-flash-lite]": { requests-per-minute: 15, requests-per-day: 1000 }
+    "[gemini-3.8-flash]":      { requests-per-minute: 10, requests-per-day: 250 }
   # Phase 13: guardrails
   guard:
     # SafeGuardAdvisor: a request containing one of these is refused before the model is called.
@@ -128,5 +152,5 @@ management:
   endpoints:
     web:
       exposure:
-        # Only expose safe endpoints. More are added in phase 14.
-        include: health, info
+        # Only expose safe endpoints. metrics (phase 14): /actuator/metrics/gen_ai.client.token.usage
+        include: health, info, metrics

@@ -2,6 +2,10 @@ package org.example.docmind.chat;
 
 import org.example.docmind.config.ModelProperties;
 import org.example.docmind.guard.GuardAdvisors;
+import org.example.docmind.observe.UsageAdvisor;
+import org.springframework.ai.chat.client.advisor.api.Advisor;
+
+import java.util.List;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.prompt.ChatOptions;
@@ -36,22 +40,24 @@ public class ResilientChat {
     private final RetryAdvisor retryAdvisor;
     private final ThrottleAdvisor throttleAdvisor;
     private final GuardAdvisors guards;
+    private final List<Advisor> usage;
     private final ModelProperties properties;
 
     @Autowired
     public ResilientChat(ChatClient chatClient, RetryAdvisor retryAdvisor, ThrottleAdvisor throttleAdvisor,
-                         GuardAdvisors guards, ModelProperties properties) {
+                         GuardAdvisors guards, UsageAdvisor usageAdvisor, ModelProperties properties) {
         this.chatClient = chatClient;
         this.retryAdvisor = retryAdvisor;
         this.throttleAdvisor = throttleAdvisor;
         this.guards = guards;
+        this.usage = usageAdvisor == null ? List.of() : List.of(usageAdvisor);
         this.properties = properties;
     }
 
     /** Without guardrails: for unit tests of other features. */
     public ResilientChat(ChatClient chatClient, RetryAdvisor retryAdvisor, ThrottleAdvisor throttleAdvisor,
                          ModelProperties properties) {
-        this(chatClient, retryAdvisor, throttleAdvisor, GuardAdvisors.none(), properties);
+        this(chatClient, retryAdvisor, throttleAdvisor, GuardAdvisors.none(), null, properties);
     }
 
     /**
@@ -106,6 +112,7 @@ public class ResilientChat {
                 .options(options)
                 .advisors(guards.list())                    // phase 13: guardrails first and last
                 .advisors(retryAdvisor, throttleAdvisor)
+                .advisors(usage)                            // phase 14: tokens and quota per real call
                 .advisors(a -> a.param(RetryAdvisor.USED_MODEL, usedModel));
     }
 }

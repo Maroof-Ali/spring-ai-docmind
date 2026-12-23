@@ -25,7 +25,9 @@ import java.time.Duration;
 @TestConfiguration
 @Import({GlobalExceptionHandler.class, AiFailureResolver.class, GeminiErrorTranslator.class, ResilientChat.class,
         RetryAdvisor.class, ThrottleAdvisor.class, ConversationMemory.class,
-        org.example.docmind.guard.GuardAdvisors.class})
+        org.example.docmind.guard.GuardAdvisors.class, org.example.docmind.observe.UsageAdvisor.class,
+        org.example.docmind.observe.UsageTracker.class, org.example.docmind.observe.CostCalculator.class})
+@org.springframework.boot.context.properties.EnableConfigurationProperties(org.example.docmind.observe.PricingProperties.class)
 public class ChatTestConfig {
 
     public static final ModelProperties PROPERTIES = new ModelProperties(
