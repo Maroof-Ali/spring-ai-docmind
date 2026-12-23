@@ -34,6 +34,18 @@ spring:
         name: docmind
         version: 1.0.0
         protocol: MODERN
+      # MCP client (phase 12): DocMind uses tools from another MCP server.
+      # Start it first: ./mvnw -f mcp-supplier-server/pom.xml spring-boot:run
+      # If it is not running, DocMind still starts; the modern client asks again after 30 s.
+      client:
+        name: docmind
+        request-timeout: 10s
+        streamable-http:
+          connections:
+            supplier:
+              url: http://localhost:8095
+              endpoint: /mcp
+              protocol: MODERN
     # Tool calling (phase 7): limits per user turn, so a confused model cannot call tools forever.
     tools:
       limits:
@@ -82,6 +94,10 @@ docmind:
   rag:
     top-k: 4                      # how many chunks go into the prompt
     similarity-threshold: 0.4     # chunks below this are ignored. 0.5 missed a real match (0.476); off-topic scored 0.13-0.17
+  # Phase 12: which outside MCP tools our model may use. Everything else the server offers is ignored.
+  mcp-client:
+    allowed-tools: checkStock, nextDeliveries
+    max-result-chars: 4000
   # Client-side throttle for every model call (phase 10). Check your real limits at aistudio.google.com/rate-limit.
   throttle:
     max-concurrent: 2

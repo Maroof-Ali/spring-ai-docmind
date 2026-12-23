@@ -103,6 +103,12 @@
             <artifactId>spring-ai-starter-mcp-server-webmvc</artifactId>
         </dependency>
 
+        <!-- Phase 12: MCP client (connects to the supplier server in mcp-supplier-server/) -->
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-mcp-client</artifactId>
+        </dependency>
+
         <!-- Tests: JUnit 5, AssertJ, Mockito, MockMvc -->
         <dependency>
             <groupId>org.springframework.boot</groupId>

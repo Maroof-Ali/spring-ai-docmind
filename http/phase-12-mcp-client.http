@@ -1,0 +1,29 @@
+### Phase 12: first start the second MCP server (a separate terminal):
+###   ./mvnw -f mcp-supplier-server/pom.xml spring-boot:run      (port 8095)
+
+### What the supplier server offers, and what DocMind allows (no Gemini call)
+GET http://localhost:8091/api/mcp-client/tools
+
+### Chat that uses the outside tools (about 2-3 Gemini requests)
+POST http://localhost:8091/api/mcp-client/chat
+Content-Type: application/json
+
+{"message": "Is decaf in stock, and when is the next delivery that brings decaf?"}
+
+### placeOrder exists on the server but is not allowed: the model cannot order
+POST http://localhost:8091/api/mcp-client/chat
+Content-Type: application/json
+
+{"message": "We are out of oat milk. Please order 10 bags from the supplier now."}
+
+### The supplier server directly (MODERN protocol), to see the raw tool list
+POST http://localhost:8095/mcp
+Content-Type: application/json
+Accept: application/json, text/event-stream
+MCP-Protocol-Version: 2026-07-28
+Mcp-Method: tools/list
+
+{"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"_meta": {
+  "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+  "io.modelcontextprotocol/clientInfo": {"name": "intellij", "version": "1"},
+  "io.modelcontextprotocol/clientCapabilities": {}}}}

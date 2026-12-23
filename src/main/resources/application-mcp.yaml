@@ -23,6 +23,8 @@ spring:
     url: jdbc:h2:mem:docmind-mcp;DB_CLOSE_DELAY=-1
   ai:
     mcp:
+      client:
+        enabled: false             # the stdio server does not use outside tools
       server:
         enabled: true
         stdio: true

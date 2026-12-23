@@ -1,0 +1,13 @@
+server:
+  port: 8095
+
+spring:
+  application:
+    name: mcp-supplier-server
+  ai:
+    mcp:
+      server:
+        name: bean-and-co
+        version: 1.0.0
+        protocol: MODERN          # MCP 2026-07-28, Streamable HTTP at http://localhost:8095/mcp
+        instructions: "Made-up coffee supplier: stock levels and delivery days."
