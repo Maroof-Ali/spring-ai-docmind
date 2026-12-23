@@ -206,3 +206,35 @@ One section per finished phase.
   - Found while testing: a broken `Content-Type` header gave a 500. It now gives a JSON 415.
 - **To confirm (owner):** `src/test/resources/eval/questions.json` has 10 questions with expected answers and sources, written from the two made-up Acme documents. Please check them before phase 15 uses them.
 - Quota: about 25 Gemini requests, roughly 20,000 tokens.
+
+## Phase 10: Agentic workflows
+- What it does: five common ways to combine several model calls, one endpoint each under `/api/agents/`: `chain`, `route`, `parallel`, `orchestrate`, `optimize`. Every response shows the `steps`, the number of `apiCalls` and the time.
+- Key classes: `agents.ChainWorkflow`, `RoutingWorkflow`, `ParallelWorkflow`, `OrchestratorWorkflow`, `EvaluatorOptimizerWorkflow`, `Workflows` (helper), `AgentController`; `chat.ThrottleAdvisor`; `common.ApiCallCounter`
+- How it works:
+  - **Chain:** fixed steps, each output feeds the next: summarise -> extract action items (a record) -> format a checklist. Code checks between steps (a "gate"): no action items means the last call is skipped.
+  - **Routing:** one cheap classification call (structured output: `CHAT | DOCUMENTS | TOOLS`), then plain Java `switch` sends the question to plain chat, RAG (phase 9) or the tool agent (phase 7).
+  - **Parallel:** independent calls at the same time (Java virtual threads), then one merge call. Two documents: both summaries in about 4 s instead of about 8 s.
+  - **Orchestrator-workers:** the model *plans* the sub-tasks at run time (structured `Plan`), workers run them (here: RAG questions, in parallel), a last call writes the result. The plan is untrusted: empty questions are dropped and at most 4 workers run.
+  - **Evaluator-optimizer:** a draft call, then a reviewer call with clear criteria (structured `Critique{pass, score, issues}`). The issues go into the next draft. Hard limit: 3 rounds.
+  - **Throttle:** `ThrottleAdvisor` runs before every model call (also retries and the RAG rewrite calls). It allows at most 2 calls at once and 15 per minute, waits for a free slot, and after 60 s fails with 429 "Free tier limit reached...". Settings: `docmind.throttle.*`.
+  - **Counting calls:** `ApiCallCounter` uses a Java 25 `ScopedValue`: a value visible to everything called inside `count(...)` on that thread. Work on other threads must take it along (`ApiCallCounter.inherit(...)`).
+- Try it: `http/phase-10-agents.http`. Real runs:
+
+  | Pattern | Model calls | Time | Note |
+  | --- | --- | --- | --- |
+  | chain (handbook) | 3 | 7.6 s | 9 action items -> checklist grouped by person |
+  | route "first aid kit?" | 2 | 6.4 s | DOCUMENTS -> "under the till" |
+  | route "haiku about rain" | 3 | 4.9 s | CHAT; the extra call was a 503 retry |
+  | parallel (2 docs) | 4 | 11.3 s | 2 summaries + 1 merge = 3; the 4th was a hidden retry |
+  | orchestrate "first-day guide" | 5 | 13.7 s | plan -> 4 RAG workers (1 skipped the model: nothing found) -> combine |
+  | optimize (Sunday reply) | 2 | 6.5 s | passed in round 1 (score 5) |
+
+  During the run, the throttle paused once for 27 s: 15 calls had been made in the same minute.
+- Gotchas:
+  - **A workflow is not free.** One "question" became 2 to 6 calls. Hidden calls count too: Gemini 503 retries, and the structured-output validator asking again when the JSON breaks the schema (unit test: missing `category` -> asked again -> 3 calls).
+  - **Workflow quality depends on retrieval.** The first orchestrator plan asked "What are the rules regarding coffee preparation, cleaning procedures, and safety protocols?". One question with three topics matched nothing. Fixed in the planner prompt ("each question about ONE topic").
+  - **Headings were not embedded.** "What are the cleaning procedures?" still missed the *Cleaning* section: the Markdown reader stores the heading only in metadata, and metadata is not embedded. Ingest now puts the heading at the start of each chunk ("chunk header"): cleaning went from not found to 0.434. Changing this re-ingests all files automatically.
+  - With a small embedding model, words count a lot: "coffee making rules?" ranks the intro chunk ("Acme **Coffee** Staff Handbook") first. The real rules chunk was still in the top 4, so the answer was right.
+  - Unit tests share one Spring context, so the throttle slowed them down (15 calls per minute!). The test config sets `requests-per-minute: 1000`.
+  - When to use a workflow instead of one big prompt: when steps can be checked in code (gates), when parts are independent (parallel), or when quality can be described (evaluator). Otherwise one prompt is cheaper and faster.
+- Quota: about 45 Gemini requests, roughly 40,000 tokens.

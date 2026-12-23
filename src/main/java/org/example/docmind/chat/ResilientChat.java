@@ -32,11 +32,14 @@ public class ResilientChat {
 
     private final ChatClient chatClient;
     private final RetryAdvisor retryAdvisor;
+    private final ThrottleAdvisor throttleAdvisor;
     private final ModelProperties properties;
 
-    public ResilientChat(ChatClient chatClient, RetryAdvisor retryAdvisor, ModelProperties properties) {
+    public ResilientChat(ChatClient chatClient, RetryAdvisor retryAdvisor, ThrottleAdvisor throttleAdvisor,
+                         ModelProperties properties) {
         this.chatClient = chatClient;
         this.retryAdvisor = retryAdvisor;
+        this.throttleAdvisor = throttleAdvisor;
         this.properties = properties;
     }
 
@@ -90,7 +93,7 @@ public class ResilientChat {
         var options = ChatOptions.builder().model(choice.modelName(properties.models())).temperature(temperature);
         return prompt.apply(chatClient.prompt())
                 .options(options)
-                .advisors(retryAdvisor)
+                .advisors(retryAdvisor, throttleAdvisor)
                 .advisors(a -> a.param(RetryAdvisor.USED_MODEL, usedModel));
     }
 }

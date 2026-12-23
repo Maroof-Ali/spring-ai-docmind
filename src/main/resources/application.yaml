@@ -75,6 +75,11 @@ docmind:
   rag:
     top-k: 4                      # how many chunks go into the prompt
     similarity-threshold: 0.4     # chunks below this are ignored. 0.5 missed a real match (0.476); off-topic scored 0.13-0.17
+  # Client-side throttle for every model call (phase 10). Check your real limits at aistudio.google.com/rate-limit.
+  throttle:
+    max-concurrent: 2
+    requests-per-minute: 15
+    max-wait: 60s
   gemini:
     timeout: 60s                  # per request; slower calls become a timeout (see config/GeminiClientConfig)
   retry:

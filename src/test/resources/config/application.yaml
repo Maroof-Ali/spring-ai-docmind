@@ -6,6 +6,9 @@ spring:
     url: jdbc:h2:mem:docmind-test;DB_CLOSE_DELAY=-1
 
 docmind:
+  # Unit tests use a fake model: no need to slow them down. (Live tests make only a few calls.)
+  throttle:
+    requests-per-minute: 1000
   # Tests never touch the real vector store file.
   vector-store:
     file: target/test-vectors.json

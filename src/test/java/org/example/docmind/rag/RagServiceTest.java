@@ -4,6 +4,7 @@ import org.example.docmind.chat.ChatTestConfig;
 import org.example.docmind.chat.ModelChoice;
 import org.example.docmind.chat.ResilientChat;
 import org.example.docmind.chat.RetryAdvisor;
+import org.example.docmind.chat.ThrottleAdvisor;
 import org.example.docmind.common.AiFailureResolver;
 import org.example.docmind.common.BadRequestException;
 import org.example.docmind.common.FakeEmbeddingModel;
@@ -70,8 +71,9 @@ class RagServiceTest {
         var memory = new ConversationMemory(DefaultSessionService.builder()
                 .sessionRepository(InMemorySessionRepository.builder().build()).build(), 20, 10);
         // Threshold 0.3 suits the fake bag-of-words embeddings.
-        rag = new RagService(new ResilientChat(chatClient, retry, ChatTestConfig.PROPERTIES), store,
-                new DocsFolder(docs.toString()), memory, ChatClient.builder(chatModel),
+        var throttle = new ThrottleAdvisor(2, 1000, java.time.Duration.ofSeconds(5));
+        rag = new RagService(new ResilientChat(chatClient, retry, throttle, ChatTestConfig.PROPERTIES), store,
+                new DocsFolder(docs.toString()), memory, ChatClient.builder(chatModel), throttle,
                 new ClassPathResource("prompts/rag-qa.st"), new ClassPathResource("prompts/rag-context.st"), 4, 0.3);
     }
 

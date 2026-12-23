@@ -2,6 +2,7 @@ package org.example.docmind.rag;
 
 import org.example.docmind.chat.ModelChoice;
 import org.example.docmind.chat.ResilientChat;
+import org.example.docmind.chat.ThrottleAdvisor;
 import org.example.docmind.common.BadRequestException;
 import org.example.docmind.ingest.IngestService;
 import org.example.docmind.session.ConversationMemory;
@@ -63,7 +64,7 @@ public class RagService {
     private final double threshold;
 
     public RagService(ResilientChat chat, VectorStore vectorStore, DocsFolder docs, ConversationMemory memory,
-                      ChatClient.Builder chatClientBuilder,
+                      ChatClient.Builder chatClientBuilder, ThrottleAdvisor throttleAdvisor,
                       @Value("classpath:prompts/rag-qa.st") Resource qaPrompt,
                       @Value("classpath:prompts/rag-context.st") Resource contextPrompt,
                       @Value("${docmind.rag.top-k:4}") int topK,
@@ -74,7 +75,8 @@ public class RagService {
         this.memory = memory;
         // The query transformers (rewrite, compress) make their own small model calls with this client.
         // Temperature 0: we want the same rewrite for the same question.
-        this.helperClient = chatClientBuilder.defaultOptions(ChatOptions.builder().temperature(0.0));
+        this.helperClient = chatClientBuilder.defaultOptions(ChatOptions.builder().temperature(0.0))
+                .defaultAdvisors(throttleAdvisor);
         this.qaTemplate = new PromptTemplate(qaPrompt);
         this.contextTemplate = new PromptTemplate(contextPrompt);
         this.topK = topK;

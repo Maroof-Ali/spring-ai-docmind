@@ -112,6 +112,16 @@ class IngestServiceTest {
     }
 
     @Test
+    void markdownChunksStartWithTheirSectionHeading() {
+        ingest.ingestAll();
+
+        var hit = search("espresso grams seconds").stream()
+                .filter(d -> "coffee.md".equals(d.getMetadata().get(IngestService.SOURCE))).findFirst().orElseThrow();
+        assertThat(hit.getText()).startsWith("Espresso\n");
+        assertThat(hit.getMetadata()).containsEntry("section", "Espresso");
+    }
+
+    @Test
     void cleanCollapsesLayoutSpaces() {
         assertThat(IngestService.clean("Acme     Coffee:   Hours \n\n\n\n  Monday")).isEqualTo("Acme Coffee: Hours\n\nMonday");
     }

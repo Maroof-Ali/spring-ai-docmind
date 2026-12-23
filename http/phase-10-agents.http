@@ -1,0 +1,43 @@
+### Phase 10: every response has "steps" and "apiCalls". Run POST /api/ingest first (routing and orchestrator use RAG).
+
+### 1. Chain: summarise -> action items -> checklist (3 requests)
+POST http://localhost:8091/api/agents/chain
+Content-Type: application/json
+
+{"document": "acme-coffee-handbook.md"}
+
+### 2. Routing: classify, then RAG / tools / chat (2 to 4 requests)
+POST http://localhost:8091/api/agents/route
+Content-Type: application/json
+
+{"text": "Where is the first aid kit kept?"}
+
+### 2b. Routing to plain chat
+POST http://localhost:8091/api/agents/route
+Content-Type: application/json
+
+{"text": "Write a haiku about rain."}
+
+### 2c. Routing to tools
+POST http://localhost:8091/api/agents/route
+Content-Type: application/json
+
+{"text": "What is today's date?"}
+
+### 3. Parallel: summarise all documents at once, then merge (n + 1 requests)
+POST http://localhost:8091/api/agents/parallel
+Content-Type: application/json
+
+{}
+
+### 4. Orchestrator-workers: plan sub-questions, answer each with RAG, combine (up to 6 requests)
+POST http://localhost:8091/api/agents/orchestrate
+Content-Type: application/json
+
+{"text": "Write a one-page first-day guide for a new barista."}
+
+### 5. Evaluator-optimizer: draft, review, improve; max 3 rounds (2 to 6 requests)
+POST http://localhost:8091/api/agents/optimize
+Content-Type: application/json
+
+{"text": "Write a message to a customer who asked if we are open this Sunday and how much a flat white costs. We are closed on Sundays; Saturday 8:00-14:00; flat white 3.40 EUR."}

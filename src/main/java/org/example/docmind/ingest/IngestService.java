@@ -79,7 +79,7 @@ public class IngestService {
         this.jsonMapper = jsonMapper;
         this.vectorFile = Path.of(vectorFile);
         this.manifestFile = this.vectorFile.resolveSibling("ingested.json");
-        this.settings = "chunk=" + chunkSize + "/" + chunkOverlap;
+        this.settings = "chunk=" + chunkSize + "/" + chunkOverlap + ",headers";
         this.splitter = TokenTextSplitter.builder()
                 .withChunkSize(chunkSize)
                 .withChunkOverlap(chunkOverlap)
@@ -151,13 +151,17 @@ public class IngestService {
             if (page != null) {
                 metadata.put(PAGE, page);
             }
+            String text = clean(piece.getText());
             Object title = piece.getMetadata().get("title");
             if (title != null) {
                 metadata.put("section", title);
+                // "Chunk header": the Markdown reader keeps the heading only in metadata, and metadata is
+                // not embedded. Without it, "What are the cleaning rules?" missed the "Cleaning" section.
+                text = title + "\n" + text;
             }
             // Stable id: the same file and position always gives the same id.
             String id = UUID.nameUUIDFromBytes((source + "#" + i).getBytes(StandardCharsets.UTF_8)).toString();
-            result.add(Document.builder().id(id).text(clean(piece.getText())).metadata(metadata).build());
+            result.add(Document.builder().id(id).text(text).metadata(metadata).build());
         }
         return result;
     }
@@ -173,7 +177,7 @@ public class IngestService {
                 .strip();
     }
 
-    private static List<Document> read(Path file) {
+    static List<Document> read(Path file) {
         var resource = new FileSystemResource(file);
         String name = file.getFileName().toString().toLowerCase(Locale.ROOT);
         if (name.endsWith(".pdf")) {

@@ -24,7 +24,7 @@ import java.time.Duration;
  */
 @TestConfiguration
 @Import({GlobalExceptionHandler.class, AiFailureResolver.class, GeminiErrorTranslator.class, ResilientChat.class,
-        RetryAdvisor.class, ConversationMemory.class})
+        RetryAdvisor.class, ThrottleAdvisor.class, ConversationMemory.class})
 public class ChatTestConfig {
 
     public static final ModelProperties PROPERTIES = new ModelProperties(

@@ -2,6 +2,7 @@ package org.example.docmind.tools;
 
 import org.example.docmind.chat.ModelChoice;
 import org.example.docmind.chat.RetryAdvisor;
+import org.example.docmind.chat.ThrottleAdvisor;
 import org.example.docmind.common.BadRequestException;
 import org.example.docmind.config.ModelProperties;
 import org.slf4j.Logger;
@@ -69,16 +70,19 @@ public class ToolAgent {
     private final ChatClient chatClient;
     private final ToolCallingManager toolCallingManager;
     private final RetryAdvisor retryAdvisor;
+    private final ThrottleAdvisor throttleAdvisor;
     private final ModelProperties properties;
     private final List<ToolCallback> tools;
     private final Map<String, Pending> pending = new ConcurrentHashMap<>();
 
     public ToolAgent(ChatModel chatModel, ToolCallingManager toolCallingManager, RetryAdvisor retryAdvisor,
+                     ThrottleAdvisor throttleAdvisor,
                      ModelProperties properties, DateTimeTools dateTimeTools, FileTools fileTools, NoteTools noteTools) {
         // A plain ChatClient (no default system message): the loop sends the full message list itself.
         this.chatClient = ChatClient.builder(chatModel).build();
         this.toolCallingManager = toolCallingManager;
         this.retryAdvisor = retryAdvisor;
+        this.throttleAdvisor = throttleAdvisor;
         this.properties = properties;
         // @Tool methods -> ToolCallbacks (name, description, JSON schema of the arguments), each wrapped for logging
         this.tools = Arrays.stream(ToolCallbacks.from(dateTimeTools, fileTools, noteTools))
@@ -154,7 +158,7 @@ public class ToolAgent {
                 .toolCallbacks(tools)
                 .options(ChatOptions.builder().model(model))
                 .advisors(AdvisorParams.toolCallingAdvisorAutoRegister(false))   // do not run tools automatically
-                .advisors(retryAdvisor)
+                .advisors(retryAdvisor, throttleAdvisor)
                 .call()
                 .chatResponse();
     }

@@ -21,6 +21,9 @@ public class AiFailureResolver {
     }
 
     public Optional<AiFailure> resolve(Throwable error) {
+        if (error instanceof LocalRateLimitException) {
+            return Optional.of(new AiFailure(HttpStatus.TOO_MANY_REQUESTS, AiFailure.RATE_LIMIT_MESSAGE));
+        }
         if (error instanceof TransientAiException) {
             return Optional.of(new AiFailure(HttpStatus.SERVICE_UNAVAILABLE,
                     "The AI model is busy right now. Try again in a moment."));
