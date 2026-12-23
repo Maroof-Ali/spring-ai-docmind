@@ -4,6 +4,10 @@ import org.example.docmind.common.AiFailureResolver;
 import org.example.docmind.common.GlobalExceptionHandler;
 import org.example.docmind.config.GeminiErrorTranslator;
 import org.example.docmind.config.ModelProperties;
+import org.example.docmind.session.ConversationMemory;
+import org.springframework.ai.session.DefaultSessionService;
+import org.springframework.ai.session.InMemorySessionRepository;
+import org.springframework.ai.session.SessionService;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.beans.factory.annotation.Value;
@@ -19,7 +23,8 @@ import java.time.Duration;
  * Same setup as ChatConfig, but with no wait between retries so tests stay fast.
  */
 @TestConfiguration
-@Import({GlobalExceptionHandler.class, AiFailureResolver.class, GeminiErrorTranslator.class, ResilientChat.class})
+@Import({GlobalExceptionHandler.class, AiFailureResolver.class, GeminiErrorTranslator.class, ResilientChat.class,
+        RetryAdvisor.class, ConversationMemory.class})
 public class ChatTestConfig {
 
     public static final ModelProperties PROPERTIES = new ModelProperties(
@@ -29,6 +34,14 @@ public class ChatTestConfig {
     @Bean
     ChatClient chatClient(ChatModel chatModel, @Value("classpath:prompts/system.st") Resource systemPrompt) {
         return ChatClient.builder(chatModel).defaultSystem(systemPrompt).build();
+    }
+
+    /** Conversation memory kept in memory (no database) for web tests. */
+    @Bean
+    SessionService sessionService() {
+        return DefaultSessionService.builder()
+                .sessionRepository(InMemorySessionRepository.builder().build())
+                .build();
     }
 
     @Bean

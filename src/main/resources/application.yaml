@@ -14,7 +14,17 @@ spring:
       max-file-size: 5MB
       max-request-size: 6MB
 
+  # Session storage (phase 6): H2 database in a file under ./data (git-ignored). No server needed.
+  datasource:
+    url: jdbc:h2:file:./data/docmind-db
+    username: sa
+    password: ""
+
   ai:
+    session:
+      repository:
+        jdbc:
+          initialize-schema: always   # create the session tables on startup if missing
     # Which provider backs each model type. We only use chat for now,
     # so the other Gemini models the starter can create are switched off.
     model:
@@ -42,6 +52,9 @@ docmind:
   models:
     lite: gemini-3.5-flash-lite   # default, cheap, usually available
     flash: gemini-3.8-flash       # stronger, often busy (HTTP 503) on the free tier
+  session:
+    compact-after-turns: 20       # when a conversation has more than 20 turns...
+    keep-last-turns: 10           # ...keep only the last 10 (older turns are dropped)
   gemini:
     timeout: 60s                  # per request; slower calls become a timeout (see config/GeminiClientConfig)
   retry:

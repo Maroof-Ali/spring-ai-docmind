@@ -1,0 +1,6 @@
+# Test-only overrides. Spring Boot reads classpath:/config/application.yaml after (and on top of)
+# classpath:/application.yaml, so only these values change in tests.
+spring:
+  datasource:
+    # In memory: tests never touch ./data and never clash with a running app holding the file lock.
+    url: jdbc:h2:mem:docmind-test;DB_CLOSE_DELAY=-1

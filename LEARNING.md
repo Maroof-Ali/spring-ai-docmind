@@ -120,3 +120,21 @@ One section per finished phase.
   - The sample image and PDF were made by code (Java `BufferedImage`, a tiny hand-written PDF), so they are 100% made-up and safe for the free tier.
   - A PDF sent here is not stored or searchable. Phase 9 will compare this "whole PDF in the prompt" answer with RAG.
 - Quota: 2 Gemini requests (live tests), about 1,800 tokens.
+
+## Phase 6: Conversation memory (Session API)
+- What it does: send the header `X-Session-Id: <name>` with `GET /api/chat` and the model remembers earlier turns of that conversation. Conversations are stored in an H2 file database (`data/docmind-db.mv.db`) and survive a restart. `GET /api/chat/session/{id}` shows what is stored, `DELETE /api/chat/session/{id}` forgets it.
+- Key classes: `session.ConversationMemory`, `session.SessionController`, `chat.RetryAdvisor` (new); Spring AI `SessionService`, `SessionAdvisors`, `TurnCountTrigger`, `WindowCompactionStrategy`
+- How it works:
+  - **Models are stateless.** Gemini forgets everything after each request. "Memory" means: send the earlier messages again with every new question.
+  - **Advisors** are steps in the `ChatClient` chain. Each can change the request before the model call and read the response after it. `SessionAdvisors.builder(sessionService)...build()` gives the memory advisors: before the call they load this session's messages into the prompt; after the call they store the new question and answer.
+  - Per request: `p.advisors(memoryAdvisors).advisors(SessionAdvisors.session(id))`. The session is created on first use. Without the header, no memory advisors are added, so normal chat stays stateless and cheap.
+  - **Compaction:** `TurnCountTrigger(20)` + `WindowCompactionStrategy.lastTurns(10)`: once a conversation has more than 20 turns, only the last 10 are kept. The test (with 4 and 2) shows the model then only sees the latest turns.
+  - Storage: `spring-ai-starter-model-session-jdbc` + H2 (`jdbc:h2:file:./data/docmind-db`), tables created by `spring.ai.session.repository.jdbc.initialize-schema: always`. No database server.
+- Try it: `http/phase-06-session.http`. Real run: turn 1 "my name is Maya, favourite drink flat white"; turn 2 "What is my name and what do I like to drink?" -> "Your name is Maya, and your favorite drink is a flat white."
+- Why memory raises cost: every turn re-sends all earlier turns as input tokens. Turn 10 of a chat pays for turns 1 to 9 again. Compaction puts a ceiling on that.
+- Gotchas:
+  - **Retry + memory stored the question twice.** The memory advisor saves the user message *before* the model call; `ResilientChat` used to retry the whole `ChatClient` call, so a 503 then OK saved "Hello" twice (a unit test caught it). Fix: retry moved into `chat.RetryAdvisor`, an advisor placed right before the model call (order `Integer.MAX_VALUE - 1000`; the built-in model-call step is `Integer.MAX_VALUE`). It calls `chain.copy(this).nextCall(request)` again, so only the model call repeats and every advisor before it runs once. The flash -> lite fallback moved there too; the model that really answered comes back through a request-context value.
+  - Tests use an in-memory H2 via `src/test/resources/config/application.yaml` (Spring Boot reads `classpath:/config/` on top of `classpath:/`). So tests never touch `./data` and never fight a running app over the H2 file lock.
+  - The session id comes from the client, so it is checked (1 to 64 letters, digits, `-`, `_`) before it reaches the database.
+  - We never use `ChatMemory` / `MessageChatMemoryAdvisor` (deprecated in 2.1), even though the Gemini starter still pulls in their auto-configuration.
+- Quota: 2 Gemini requests, about 300 tokens.

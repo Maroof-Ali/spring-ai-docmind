@@ -1,0 +1,16 @@
+### Phase 6: turn 1 of a conversation (the header names the conversation)
+GET http://localhost:8091/api/chat?message=Hi, my name is Maya and my favourite drink is a flat white. Reply in one sentence.
+X-Session-Id: demo-1
+
+### Phase 6: turn 2: the model remembers turn 1
+GET http://localhost:8091/api/chat?message=What is my name and what do I like to drink?
+X-Session-Id: demo-1
+
+### Phase 6: same question without the header: no memory
+GET http://localhost:8091/api/chat?message=What is my name?
+
+### Phase 6: what is stored for this conversation (no API call)
+GET http://localhost:8091/api/chat/session/demo-1
+
+### Phase 6: forget it
+DELETE http://localhost:8091/api/chat/session/demo-1

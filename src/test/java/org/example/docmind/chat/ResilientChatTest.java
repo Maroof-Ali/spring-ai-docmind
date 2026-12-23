@@ -39,7 +39,8 @@ class ResilientChatTest {
         chatModel = mock(ChatModel.class);
         when(chatModel.getOptions()).thenReturn(ChatOptions.builder().model(LITE).maxTokens(1024).build());
         var resolver = new AiFailureResolver(List.of(new GeminiErrorTranslator()));
-        resilientChat = new ResilientChat(ChatClient.builder(chatModel).build(), resolver, ChatTestConfig.PROPERTIES);
+        var retryAdvisor = new RetryAdvisor(resolver, ChatTestConfig.PROPERTIES);
+        resilientChat = new ResilientChat(ChatClient.builder(chatModel).build(), retryAdvisor, ChatTestConfig.PROPERTIES);
     }
 
     /** Spring AI wraps Gemini SDK errors like this. */
